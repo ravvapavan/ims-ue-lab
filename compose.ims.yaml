@@ -1,0 +1,11 @@
+services:
+  ue-a:
+    environment:
+      UE_MODE: ims
+      UE_A_PASSWORD: ${UE_A_PASSWORD:?provide UE_A_PASSWORD via shell or .env}
+      IMS_SKETCH: ${IMS_SKETCH:-}
+  ue-b:
+    environment:
+      UE_MODE: ims
+      UE_B_PASSWORD: ${UE_B_PASSWORD:?provide UE_B_PASSWORD via shell or .env}
+      IMS_SKETCH: ${IMS_SKETCH:-}

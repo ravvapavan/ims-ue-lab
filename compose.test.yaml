@@ -1,0 +1,11 @@
+services:
+  proxy:
+    build: .
+    command: ["python", "-B", "/lab/proxy.py"]
+    environment:
+      UE_A_PASSWORD: ${UE_A_PASSWORD:?}
+      UE_B_PASSWORD: ${UE_B_PASSWORD:?}
+  ue-a:
+    depends_on: [proxy, mf]
+  ue-b:
+    depends_on: [proxy, mf]

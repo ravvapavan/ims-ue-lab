@@ -1,0 +1,28 @@
+{{- if not (has .Values.mode (list "direct" "ims")) }}{{ fail "mode must be direct or ims" }}{{ end }}
+{{- if and (eq .Values.mode "ims") (not .Values.existingSecret) }}{{ fail "IMS requires existingSecret" }}{{ end }}
+{{- if or (ne .Values.ims.transport "UDP") (ne .Values.ims.authentication "digest") }}{{ fail "Only UDP and digest are supported" }}{{ end }}
+{{- if eq (toString .Values.accounts.a.subscriber) (toString .Values.accounts.b.subscriber) }}{{ fail "Subscribers must be different" }}{{ end }}
+{{- $used := dict }}
+{{- range $key, $acct := .Values.accounts }}
+{{- if or (hasKey $acct "password") (hasKey $acct "password_env") }}{{ fail "Use existingSecret only for SIP passwords" }}{{ end }}
+{{- range $field := list "sip_port" "audio_port" "adc_port" "video_port" }}
+{{- $port := index $acct $field | int }}
+{{- if or (lt $port 1024) (gt $port 65535) (hasKey $used (toString $port)) }}{{ fail "Use eight distinct UDP ports in 1024..65535" }}{{ end }}
+{{- $_ := set $used (toString $port) true }}
+{{- end }}
+{{- end }}
+{{- if hasKey .Values.ims "password" }}{{ fail "Do not put passwords in Helm values" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-ue-config
+data:
+  ims.yaml: |
+    mode: {{ .Values.mode | quote }}
+    ims:
+      {{- toYaml (pick .Values.ims "domain" "pcscf_ip" "pcscf_port" "transport" "authentication" "registration_expiry" "auto_register" "realm" "outbound_route" "sketch" "dc_url" "dc_sha256") | nindent 6 }}
+  {{- range $key := list "a" "b" }}
+  ue-{{ $key }}.yaml: |
+    password_env: UE_{{ upper $key }}_PASSWORD
+    {{- toYaml (pick (index $.Values.accounts $key) "subscriber" "auth_username" "local_ip" "advertised_ip" "sip_port" "audio_port" "adc_port" "video_port") | nindent 4 }}
+  {{- end }}

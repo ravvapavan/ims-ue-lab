@@ -1,0 +1,10 @@
+subscriber: "10002"
+auth_username: "10002"
+password_env: UE_B_PASSWORD
+# Empty selects the container's LOCAL address. Use a reachable IPv4 address.
+local_ip: ""
+advertised_ip: ""
+sip_port: 5070
+audio_port: 5072
+adc_port: 5074
+video_port: 5076

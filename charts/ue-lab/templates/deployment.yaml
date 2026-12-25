@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-ue
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ue-lab
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ue-lab
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+        ue-lab/revision: {{ .Values.rolloutRevision | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+      {{- range $index, $name := list "ue-a" "ue-b" "mf" }}
+        {{- $isUE := lt $index 2 }}
+        {{- $port := ternary (add 8080 $index) (int64 8110) $isUE }}
+        - name: {{ $name }}
+          image: {{ printf "%s:%s" (required "Set image.repository to your registry path" $.Values.image.repository) $.Values.image.tag | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python", "-B", {{ ternary "lab.py" "mf.py" $isUE | quote }}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: BIND
+              value: "127.0.0.1"
+            - name: MF
+              value: "127.0.0.1"
+            - name: UE_CONFIG_MANAGED
+              value: "true"
+            - name: IMS_CONFIG_DIR
+              value: /etc/ue-lab
+            {{- if $isUE }}
+            - name: SIDE
+              value: {{ $index | quote }}
+            - name: PEER
+              value: "127.0.0.1"
+            - name: LOCAL
+              {{- if eq $.Values.mode "ims" }}
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: UE_{{ upper (last (splitList "-" $name)) }}_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.existingSecret | quote }}
+                  key: UE_{{ upper (last (splitList "-" $name)) }}_PASSWORD
+              {{- else }}
+              value: "127.0.0.1"
+              {{- end }}
+            {{- end }}
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', {{ $port }}), 2).close()"]
+            periodSeconds: 10
+            timeoutSeconds: 4
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/ue-lab
+              readOnly: true
+      {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-ue-config

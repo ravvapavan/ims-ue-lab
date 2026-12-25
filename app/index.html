@@ -1,0 +1,233 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UE Lab · Audio, video & DC</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1240px;background:#f1f4f6;color:#192d40;font:15px system-ui;padding:32px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+small,b,label{font:600 11px ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase}
+small{color:#53687b}h1{font-size:32px;letter-spacing:-1.3px;margin:6px 0}p{margin:4px 0 18px;color:#526273}
+main{display:grid;grid-template-columns:1fr 1fr;gap:20px}section{min-width:0;padding:22px;background:white;border:1px solid #d8e0e5;border-radius:16px;border-top:4px solid var(--ink)}
+h2{font-size:21px;margin:0;color:var(--ink)}strong{padding:6px 11px;background:#eff3f6;border-radius:20px;font-size:13px}
+.live{background:#d5f7ea;color:#096040}button{font:600 14px system-ui;border:none;padding:10px 15px;border-radius:8px;color:white;background:var(--ink,#25394e);cursor:pointer}
+button:disabled{opacity:.42;cursor:default}.sub{background:#edf1f6;color:#26384d}.end{background:#b83f37}
+.devices{background:#f3f7fa;padding:12px;border-radius:10px;margin:12px 0;font-size:13px}
+.devices .sources{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.sources button{flex:1;background:white;border:1px solid #d3dfe6;padding:9px}
+.sources [aria-pressed=true]{background:var(--ink);color:white}
+.devices video{width:140px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;transform:scaleX(-1)}
+.devices .hint{color:#526273;font-size:12px}.devices output{color:#a82929}
+figure{margin:10px 0;background:#142a3a;color:white;border-radius:10px;overflow:hidden}
+figure img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
+figcaption{padding:8px 12px;font:12px ui-monospace,monospace}
+section [hidden]{display:none}section select{width:100%;margin-top:6px;padding:10px;border-radius:8px;border:1px solid #b6cbd6;background:white;font:15px system-ui;color:#183347} .phase{margin:12px 0;color:#435b71}nav{display:flex;flex-wrap:wrap;gap:7px;margin:15px 0}nav button{flex:1}
+canvas{width:100%;display:block;border:1px solid #d3dfe6;border-radius:9px;touch-action:none;cursor:crosshair;background:radial-gradient(#dbe4eb 1px,transparent 1px) 0 0/19px 19px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:17px 0;font:14px monospace}
+label{display:block;color:#62778a;margin-bottom:5px}
+summary{cursor:pointer;padding:12px 0;font-weight:600}pre{font:12px/1.55 monospace;overflow:auto;max-height:380px;white-space:pre-wrap;overflow-wrap:anywhere;background:#162d40;color:#dcf3fa;padding:14px}
+footer{margin-top:18px;color:#586874;font-size:13px}#error{color:#a82929} @media(max-width:780px){main{grid-template-columns:1fr}body{padding:15px}}
+</style>
+<header><div><small>LOCAL LAB &nbsp; / &nbsp; SIP · UDP</small><h1>Two-UE simulator</h1></div><div class="row"><button id="configure">Network &amp; accounts</button><button class="sub" id="reset">Reset both UEs</button></div></header>
+<p>Choose a call type on either UE. Either UE can start or stop video and DC during the call.</p>
+<div id="error" role="alert"></div><main></main>
+<footer>Direct peers · PCMA audio at 8 kHz · GSMA sample adaptation · One stroke sends on release. Reset both UEs to recover a stalled test.</footer>
+<script src="/live.js"></script>
+<script>
+const errorBox=document.querySelector('#error')
+async function api(id,cmd,data){
+ const r=await fetch('/api/'+id+'/'+cmd,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!r.ok)throw Error(id+' '+cmd+' failed ('+r.status+')')
+ return r.json()
+}
+function show(e){errorBox.textContent=e.message}
+function panel(id,name,ink){
+ const el=document.createElement('section');el.style.setProperty('--ink',ink)
+ el.innerHTML='<div class="row"><h2>UE '+name+' · '+id+'</h2><strong>Starting</strong></div><div class="reg"></div><label style="margin-top:16px">Call type<select><option value="audio">Audio only</option><option value="bootstrap">Audio + bootstrap DC</option><option value="whiteboard">Audio + bootstrap DC + whiteboard</option><option value="video">Video + audio</option><option value="video-bootstrap">Video + audio + bootstrap DC</option><option value="video-whiteboard">Video + audio + bootstrap DC + whiteboard</option></select></label><div class="phase" role="status"></div><nav></nav><figure hidden><img alt="Decoded remote video"><figcaption></figcaption></figure><div class="stats"></div><canvas width="920" height="480" aria-label="UE '+name+' whiteboard"></canvas><div class="row" style="margin-top:10px"><small></small><button class="sub">Clear both</button></div><details><summary>SIP, SDP & bootstrap trace</summary><pre></pre></details>'
+ document.querySelector('main').append(el)
+ const q=s=>el.querySelector(s), c=q('canvas'),ctx=c.getContext('2d'),clear=q('button')
+ const updateLive=liveControls(el,id)
+ let points=[],strokes=[],ready=false
+ function paint(d){
+  if(!d.pointList?.length)return
+  ctx.strokeStyle=d.color;ctx.lineWidth=d.width;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath()
+  for(const p of d.pointList)ctx.lineTo(p.x,p.y)
+  ctx.stroke()
+ }
+ let demo=null
+ const create=sketchDemo=>sketchDemo({send:bytes=>api(id,'draw',JSON.parse(new TextDecoder().decode(bytes))).catch(show)},(op,args)=>{
+  if(op==='addDrawingInfo')paint(args.drawingInfo)
+  else ready=op==='openSketchBoard'
+ })
+ const send=d=>demo.sendData(demo.str2ByteArray(JSON.stringify(d)))
+ function render(){
+  ctx.clearRect(0,0,c.width,c.height)
+  strokes.forEach(d=>demo.addDrawingInfo(d,name))
+  paint({pointList:points,color:ink,width:6})
+ }
+ function point(e){
+  const r=c.getBoundingClientRect()
+  return {x:Math.round((e.clientX-r.left)*920/r.width),y:Math.round((e.clientY-r.top)*480/r.height)}
+ }
+ c.onpointerdown=e=>{if(ready){c.setPointerCapture(e.pointerId);points=[point(e)]}}
+ c.onpointermove=e=>{if(points.length&&points.length<510){points.push(point(e));render()}}
+ c.onpointerup=e=>{if(points.length){points.push(point(e));send({pointList:points,width:6,color:ink});points=[]}}
+ c.onpointercancel=()=>points=[]
+ clear.onclick=()=>send({clear:true})
+ const viewer=q('figure'),img=q('img')
+ let activeVideo=false,loading=false
+ img.onload=img.onerror=()=>{loading=false}
+ setInterval(()=>{
+   if(activeVideo&&!loading&&!document.hidden){
+     loading=true
+     img.src='/api/'+id+'/frame?t='+Date.now()
+   }
+ },80)
+ let prev=''
+ return async (s,o)=>{
+  updateLive(s)
+  const status=q('strong');status.textContent=s.state;status.className=s.state==='Connected'?'live':''
+  const n=s.network, ims=n.mode==='ims'
+  const ident=s.network.subscriber
+  q('h2').textContent='UE '+name+' · '+ident
+  const type=q('select'),busy=s.dc_pending||o.dc_pending,cap=s.dc_supported&&o.dc_supported
+  type.parentElement.hidden=s.state!=='Idle'
+  for(const opt of type.options)opt.disabled=!cap&&!['audio','video'].includes(opt.value)
+  const connected=s.state==='Connected'
+  const v=s.video,media=v?'Audio + H.264 video':'Audio'
+  viewer.hidden=!(connected&&v)
+  activeVideo=!viewer.hidden&&v.frames>0
+  if(viewer.hidden&&img.hasAttribute('src')){img.removeAttribute('src');loading=false}
+  if(v)q('figcaption').textContent=v.failure||('From '+o.network.subscriber+' · H.264 · '+(v.frames?v.frames+' frames decoded':'Waiting for video…'))
+  const detail=busy?(s.video_pending||o.video_pending?'Updating video':'Updating DC'):s.dc_error||(s.bdc==='Failed'?'Bootstrap failed · disable DC and retry':
+    connected?['Active',s.bdc==='Ready'?'Bootstrap ready · whiteboard downloaded':'Downloading whiteboard…','Whiteboard'][s.dc_mode]:
+    ['','Bootstrap DC','Whiteboard'][s.offered])
+  q('.phase').textContent=s.state==='Idle'?(cap?'':'DC unavailable · check registration and sketch support'):[media,detail].filter(Boolean).join(' · ')
+  const key=[s.state,o.state,n.registration,o.network.registration,busy,cap,!!v,s.dc_mode,s.bdc,o.bdc].join('/')
+  if(ims){
+   q('.reg').textContent=n.proxy+' · '+n.registration+' · '+n.expires+'s'
+  }
+  if(prev!==key){
+   prev=key;q('nav').replaceChildren()
+   function btn(text,cmd,cls=''){let b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=()=>api(id,cmd,cmd==='call'?{mode:cap?type.value:type.value.startsWith('video')?'video':'audio'}:{}).catch(show);q('nav').append(b);return b}
+   if(s.state==='Idle'){
+    if(ims)btn(n.registration==='Registered'?'Deregister':'Register',n.registration==='Registered'?'deregister':'register','sub').disabled=['Registering','Deregistering'].includes(n.registration)
+    btn('Call '+o.network.subscriber,'call').disabled=o.state!=='Idle'||(ims&&n.registration!=='Registered')
+   }
+   else if(s.state==='Incoming'){btn('Answer','answer');btn('Reject','reject','sub')}
+   else if(connected){
+    btn(v?'Stop video':'Start video',v?'downgrade':'upgrade','sub').disabled=busy
+    if(!s.dc_mode)btn('Enable DC','enable').disabled=busy||!cap
+    if(s.dc_mode===1)btn('Open whiteboard','launch').disabled=busy||s.bdc!=='Ready'||o.bdc!=='Ready'
+    if(s.dc_mode===2)btn('Close whiteboard','close','sub').disabled=busy
+    if(s.dc_mode)btn('Disable DC','disable','sub').disabled=busy
+    btn('End call','end','end')
+   }
+   else btn(s.state+'…','call').disabled=true
+  }
+  if(ims){
+   document.querySelector('header small').textContent='IMS LAB / SIP UDP'
+   document.querySelector('header+p').textContent='Choose a call type on either registered UE. Either UE can start or stop video and DC during the call.'
+   document.querySelector('footer').textContent='IMS proxy mode · PCMA audio · Local sketch only when enabled and supported'
+   c.hidden=!n.sketch
+   c.style.display=n.sketch?'block':'none'
+   clear.style.display=n.sketch?'block':'none'
+  }
+  c.style.display=s.dc_mode===2?'block':'none'
+  clear.style.display=c.style.display
+  if(s.bdc==='Ready'&&s.dc_mode===2&&!demo){
+   const mod=await import('/api/'+id+'/script?session='+Date.now())
+   if(typeof mod.sketchDemo!=='function')throw Error('Whiteboard module must export sketchDemo')
+   demo=create(mod.sketchDemo)
+  }
+  if(s.bdc!=='Ready'||s.dc_mode!==2){demo=null;ready=false;points=[];ctx.clearRect(0,0,c.width,c.height)}
+  if(demo)demo.imsDCStatus=Number(s.dc==='open')
+  if(demo){if(demo.imsDCStatus)demo.openSketchBoard();else demo.closeSketchBoard()}
+  clear.disabled=!ready
+  q('.stats').innerHTML=[['Audio RTP TX / RX',s.tx+' / '+s.rx],...(v?[[ 'Video RTP TX / RX',v.tx+' / '+v.rx],['Video gaps / errors',v.gaps+' / '+v.errors]]:[]),['Sketch TX / RX',s.sent+' / '+s.received],['BDC 0 · Sketch',s.bdc],['BDC 10 · Profile',s.bdc],['DTLS · Peer',s.dtls],['Stream 1000',s.dc]].map(([a,b])=>'<div><label>'+a+'</label>'+b+'</div>').join('')
+  q('small').textContent=s.dc_mode!==2?'':ready?'Ready to draw':'Waiting for data channel'
+  strokes=s.board;if(demo)render()
+  const trace=s.log.join('\n\n');if(q('pre').textContent!==trace)q('pre').textContent=trace
+ }
+}
+const a=panel(10001,'A','#006f67'),b=panel(10002,'B','#4252bc')
+document.querySelector('#reset').onclick=()=>Promise.all([10001,10002].map(i=>api(i,'reset',{}))).catch(show)
+async function poll(){
+ try{const [x,y]=await Promise.all([10001,10002].map(i=>api(i,'status')));await Promise.all([a(x,y),b(y,x)]);errorBox.textContent=''}
+ catch(e){show(e)}finally{setTimeout(poll,300)}
+}
+poll()
+</script><style>
+#prefs{width:min(780px,88vw);border:0;border-radius:16px;color:#16384d;padding:24px}
+#prefs::backdrop{background:#12293999}
+#prefs fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;border:1px solid #cbdce4;border-radius:10px;margin:15px 0;padding:14px}
+#prefs legend{font-weight:bold}
+#prefs input:not([type=checkbox]),#prefs select{display:block;width:100%;box-sizing:border-box;padding:9px;border:1px solid #b1c3cf;border-radius:6px;margin-top:5px;font:inherit}
+#prefs label{font-size:14px;color:#294759}
+#prefs output{color:#a82929}
+</style>
+<dialog id="prefs" aria-labelledby="ptitle"><form autocomplete="off">
+<div class="row"><h2 id="ptitle">Network & accounts</h2><button type="button" class="sub">Cancel</button></div>
+<label>Call mode<select name="mode"><option value="direct">Direct UE to UE</option><option value="ims">IMS via P-CSCF · UDP / Digest</option></select></label>
+<div id="fields"></div>
+<p>Direct mode uses fixed lab peers. IMS passwords stay unchanged when blank. Re-enter passwords when changing the proxy or identity. Saved passwords are stored unencrypted in the local lab volume.</p>
+<div class="row"><output role="alert"></output><button type="submit">Save & apply</button></div>
+</form></dialog>
+<script>
+(()=>{
+ const dialog=document.querySelector('#prefs'),form=dialog.querySelector('form'),out=form.querySelector('output'),save=form.querySelector('[type=submit]')
+ const labels={dc_url:'Whiteboard module URL',dc_sha256:'Trusted SHA-256 (optional)',domain:'Home domain',pcscf_ip:'P-CSCF host or IPv4',pcscf_port:'P-CSCF UDP port',registration_expiry:'Expiry (seconds)',realm:'Realm (optional)',outbound_route:'Route (optional)',auto_register:'Auto-register',sketch:'Lab sketch channel',subscriber:'Subscriber',auth_username:'Digest username',password:'Password',local_ip:'Bind IPv4 (optional)',advertised_ip:'Advertised IPv4 (optional)',sip_port:'SIP port',audio_port:'Audio port',video_port:'Video port',adc_port:'ADC port'}
+ let profile
+ form.querySelector('button').onclick=()=>dialog.close()
+ dialog.onclose=()=>form.querySelector('#fields').replaceChildren()
+ document.querySelector('#configure').onclick=async()=>{
+   out.textContent='Loading…';save.disabled=true;dialog.showModal()
+   try{
+     const response=await fetch('/settings',{cache:'no-store'})
+     if(!response.ok)throw Error('Open settings on UE-A.')
+     const managed=response.headers.get("X-UE-Managed")==="true"
+     form.elements.mode.disabled=managed
+     save.hidden=managed
+     form.querySelector('p').hidden=managed
+     profile=await response.json()
+     form.elements.mode.value=profile.mode
+     for(const key of ['ims','a','b']){
+       const group=document.createElement('fieldset')
+       group.innerHTML='<legend>'+(key==='ims'?'IMS network':'UE-'+key.toUpperCase())+'</legend>'
+       group.disabled=managed
+       if(!managed&&key!=='ims')profile[key].password=''
+       for(const [name,value] of Object.entries(profile[key])){
+         const label=document.createElement('label'),input=document.createElement('input')
+         if(name==='dc_url'){
+           const help=document.createElement('div')
+           help.style.gridColumn='1 / -1'
+           help.innerHTML='<strong>DC application server</strong><br>Use a direct HTTP(S) link to a trusted sketchDemo JavaScript module. Blank URL uses the built-in whiteboard. Blank hash requires an exact copy of sample.js. A custom hash authorizes code to run in this dashboard.'
+           group.append(help)
+         }
+         if(name.startsWith('dc_'))label.style.gridColumn='1 / -1'
+         label.textContent=labels[name];input.name=key+'.'+name
+         input.type=name==='password'?'password':typeof value==='boolean'?'checkbox':typeof value==='number'?'number':'text'
+         if(name==='dc_url'){input.type='url';input.placeholder='https://dc.example.org/apps/sample.js'}
+         if(input.type==='checkbox')input.checked=value
+         else input.value=value
+         label.append(input);group.append(label)
+       }
+       form.querySelector('#fields').append(group)
+     }
+     out.textContent=managed?'Read only · update the mounted configuration and restart the lab.':'';save.disabled=managed
+   }catch(e){out.textContent=e.message}
+ }
+ form.onsubmit=async e=>{
+   e.preventDefault();save.disabled=true;out.textContent='Applying to both UEs…'
+   if(save.hidden)return
+   const d=structuredClone(profile);d.mode=form.elements.mode.value
+   for(const input of form.querySelectorAll('input')){
+     const [group,key]=input.name.split('.')
+     d[group][key]=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value
+   }
+   try{
+     const r=await fetch('/settings',{method:'POST',headers:{'Content-Type':'application/json','X-Lab':'settings'},body:JSON.stringify(d)})
+     if(!r.ok)throw Error(await r.text())
+     location.reload()
+   }catch(err){out.textContent=err.message;save.disabled=false}
+ }
+})()
+</script>
+</html>

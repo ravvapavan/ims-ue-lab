@@ -1,0 +1,23 @@
+# Copy to private/ims.yaml. Keep actual settings outside Git.
+mode: ims
+existingSecret: ue-sip
+ims:
+  domain: ims.example.org
+  pcscf_ip: 192.0.2.10
+  pcscf_port: 5060
+  auto_register: true
+  registration_expiry: 3600
+  realm: ""
+  outbound_route: ""
+  sketch: false
+  dc_url: ""
+  dc_sha256: ""
+accounts:
+  a:
+    subscriber: "10001"
+    auth_username: "10001"
+    advertised_ip: ""
+  b:
+    subscriber: "10002"
+    auth_username: "10002"
+    advertised_ip: ""

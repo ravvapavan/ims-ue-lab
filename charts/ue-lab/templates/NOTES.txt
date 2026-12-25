@@ -1,0 +1,4 @@
+Run the following on the workstation with cluster access.
+oc -n {{ .Release.Namespace }} port-forward deploy/{{ .Release.Name }}-ue 8105:8080
+Open http://127.0.0.1:8105/ while forwarding is active.
+Pod readiness checks the local processes. Verify both IMS registrations separately.

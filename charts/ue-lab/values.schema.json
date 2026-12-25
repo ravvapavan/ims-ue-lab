@@ -1,0 +1,203 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image",
+    "imagePullSecrets",
+    "mode",
+    "existingSecret",
+    "rolloutRevision",
+    "podAnnotations",
+    "resources",
+    "ims",
+    "accounts"
+  ],
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "tag",
+        "pullPolicy"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "direct",
+        "ims"
+      ]
+    },
+    "existingSecret": {
+      "type": "string"
+    },
+    "rolloutRevision": {
+      "type": "string"
+    },
+    "podAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "resources": {
+      "type": "object"
+    },
+    "ims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domain",
+        "pcscf_ip",
+        "pcscf_port",
+        "transport",
+        "authentication",
+        "registration_expiry",
+        "auto_register",
+        "realm",
+        "outbound_route",
+        "sketch",
+        "dc_url",
+        "dc_sha256"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "pcscf_ip": {
+          "type": "string"
+        },
+        "pcscf_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "transport": {
+          "type": "string"
+        },
+        "authentication": {
+          "type": "string"
+        },
+        "registration_expiry": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "auto_register": {
+          "type": "boolean"
+        },
+        "realm": {
+          "type": "string"
+        },
+        "outbound_route": {
+          "type": "string"
+        },
+        "sketch": {
+          "type": "boolean"
+        },
+        "dc_url": {
+          "type": "string"
+        },
+        "dc_sha256": {
+          "type": "string"
+        }
+      }
+    },
+    "accounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "a",
+        "b"
+      ],
+      "properties": {
+        "a": {
+          "$ref": "#/definitions/account"
+        },
+        "b": {
+          "$ref": "#/definitions/account"
+        }
+      }
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "account": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriber",
+        "auth_username",
+        "local_ip",
+        "advertised_ip",
+        "sip_port",
+        "audio_port",
+        "adc_port",
+        "video_port"
+      ],
+      "properties": {
+        "subscriber": {
+          "type": "string",
+          "minLength": 1
+        },
+        "auth_username": {
+          "type": "string",
+          "minLength": 1
+        },
+        "local_ip": {
+          "type": "string"
+        },
+        "advertised_ip": {
+          "type": "string"
+        },
+        "sip_port": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "audio_port": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "adc_port": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "video_port": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

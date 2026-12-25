@@ -1,0 +1,18 @@
+# Add after compose.yaml. Run with --no-build to use an imported or registry image.
+services:
+  ue-a:
+    image: ${UE_IMAGE:-ims-ue-lab:latest}
+    environment:
+      UE_CONFIG_MANAGED: "true"
+      IMS_CONFIG_DIR: /etc/ue-lab
+    volumes:
+      - "${LAB_CONFIG:-./config}:/etc/ue-lab:ro,z"
+  ue-b:
+    image: ${UE_IMAGE:-ims-ue-lab:latest}
+    environment:
+      UE_CONFIG_MANAGED: "true"
+      IMS_CONFIG_DIR: /etc/ue-lab
+    volumes:
+      - "${LAB_CONFIG:-./config}:/etc/ue-lab:ro,z"
+  mf:
+    image: ${UE_IMAGE:-ims-ue-lab:latest}

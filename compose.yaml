@@ -1,0 +1,20 @@
+services:
+  ue-a:
+    build: .
+    volumes: ["profiles:/lab/.state"]
+    environment: {MF: mf, SIDE: "0", LOCAL: ue-a, PEER: ue-b, BIND: 0.0.0.0}
+    ports: ["127.0.0.1:${LAB_PORT:-8092}:8080"]
+    restart: on-failure:3
+    depends_on: [mf]
+  ue-b:
+    build: .
+    volumes: ["profiles:/lab/.state"]
+    environment: {MF: mf, SIDE: "1", LOCAL: ue-b, PEER: ue-a, BIND: 0.0.0.0}
+    restart: on-failure:3
+    depends_on: [mf]
+  mf:
+    build: .
+    command: ["python", "-B", "mf.py"]
+    environment: {MF: mf, SETTINGS_HOST: ue-a, BIND: 0.0.0.0}
+volumes:
+  profiles:

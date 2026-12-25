@@ -1,0 +1,46 @@
+# Pass the full repository name without the tag at installation.
+image:
+  repository: ""
+  tag: latest
+  pullPolicy: Always
+imagePullSecrets: []
+mode: direct
+existingSecret: ""
+# Bump to trigger a replacement after changing the Secret or republishing latest.
+rolloutRevision: "1"
+podAnnotations: {}
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 512Mi}
+ims:
+  domain: ims.lab.invalid
+  pcscf_ip: proxy
+  pcscf_port: 5060
+  transport: UDP
+  authentication: digest
+  registration_expiry: 3600
+  auto_register: true
+  realm: ""
+  outbound_route: ""
+  sketch: false
+  dc_url: ""
+  dc_sha256: ""
+accounts:
+  a:
+    subscriber: "10001"
+    auth_username: "10001"
+    local_ip: ""
+    advertised_ip: ""
+    sip_port: 5060
+    audio_port: 5062
+    adc_port: 5064
+    video_port: 5066
+  b:
+    subscriber: "10002"
+    auth_username: "10002"
+    local_ip: ""
+    advertised_ip: ""
+    sip_port: 5070
+    audio_port: 5072
+    adc_port: 5074
+    video_port: 5076

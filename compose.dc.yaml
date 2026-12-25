@@ -1,0 +1,4 @@
+services:
+  dc-app:
+    build: .
+    command: ["python", "-B", "-m", "http.server", "8088", "--directory", "/lab/demo"]

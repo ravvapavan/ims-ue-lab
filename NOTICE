@@ -1,0 +1,6 @@
+sample.js adapts the sketch bridge, sendData and str2ByteArray methods in
+https://github.com/GSMATerminals/IMS-DC-SDK-Open-Source/blob/c105a35ce57cac5dd25afde1037c8f90bc14e459/miniapp/demo/IMS_DC_Mini_app_demo_source_code/src/pages/main.vue
+DrawingInfo and PointBean follow core/src/main/java/com/ct/ertclib/dc/core/data/screenshare/ in the same revision.
+Copyright 2025-China Telecom Research Institute. All Rights Reserved. Apache-2.0.
+Modifications: browser canvas replaces Android sketch view, local adapter replaces dsBridge,
+no device permissions, native APIs or vendor runtime. Custom JSON framing and clear operation.

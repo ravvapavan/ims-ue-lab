@@ -1,0 +1,18 @@
+# Default remains direct. UE_MODE overrides mode for Compose.
+mode: direct
+ims:
+  domain: ims.lab.invalid
+  pcscf_ip: proxy
+  pcscf_port: 5060
+  transport: UDP
+  authentication: digest
+  registration_expiry: 3600
+  auto_register: true
+  # Optional. Leave empty to use the challenge realm.
+  realm: ""
+  # Optional loose Route header for initial INVITE, in addition to Service-Route.
+  outbound_route: ""
+  # Enable only for lab peers supporting the existing sketch ADC.
+  sketch: false
+  dc_url: ""
+  dc_sha256: ""

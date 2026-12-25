@@ -1,0 +1,55 @@
+name: Two UE integration
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d
+      - name: Check both subscribers
+        run: |
+          for n in 1 2; do
+            curl --fail --retry 12 --retry-all-errors --retry-delay 2 "http://127.0.0.1:8092/api/1000$n/status"
+          done
+          python3 smoke.py
+          LAB_PORT=${LAB_PORT:-8092} python3 tests/midcall.py
+      - if: failure()
+        run: docker compose logs --tail 60
+      - if: always()
+        run: docker compose down
+  ims:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_FILE: compose.yaml:compose.ims.yaml:compose.test.yaml
+      LAB_PORT: "8095"
+      IMS_SKETCH: "true"
+      UE_A_PASSWORD: fixture-a
+      UE_B_PASSWORD: fixture-b
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d
+      - run: |
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:8095/api/10002/status >/dev/null
+          python3 tests/ims_smoke.py
+          python3 smoke.py
+          LAB_PORT=${LAB_PORT:-8092} python3 tests/midcall.py
+      - if: always()
+        run: docker compose down
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - run: |
+          python3 -m pip install -r requirements-ims.txt
+          bash scripts/check-chart.sh
+          node tests/audio-worklet.cjs
+          PYTHONPATH=app python3 -m unittest discover -s tests
+          docker build -t ims-ue-lab:latest .
+          python3 tests/pod_lab.py
