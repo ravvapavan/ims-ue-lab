@@ -6,6 +6,7 @@ from aiortc import RTCCertificate
 from bootstrap import Link, bootstrap, MF
 from ims import endpoint
 import video
+import dtmf
 
 DISABLED = "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n"
 
@@ -24,8 +25,37 @@ def level(body):
     return result
 
 
+def direction(body, value):
+    """Rewrite only audio/video directions. SCTP remains negotiated."""
+    sections = re.split(r"(?m)(?=^m=)", body)
+    for i, section in enumerate(sections):
+        if re.match(r"m=(audio|video) [1-9]", section):
+            sections[i] = re.sub(
+                r"(?m)^a=(sendrecv|sendonly|recvonly|inactive)\r?$",
+                "a=" + value + "\r",
+                section,
+            )
+    return "".join(sections)
+
+
+def hold_direction(previous, body):
+    # This lab accepts direction-only re-INVITEs with unchanged media endpoints.
+    def normalized(s):
+        return re.sub(r"(?m)^(o=\S+ \d+ )\d+", r"\g<1>0", direction(s, "sendrecv"))
+
+    if normalized(previous) != normalized(body):
+        return None
+    for value in ("inactive", "sendonly", "sendrecv"):
+        if direction(body, value) == body:
+            return value
+    return None
+
+
 class Channels:
     def init_channels(self):
+        self.guest_board = None
+        self.held = self.remote_held = False
+        self.peer_sdp = ""
         self.video_tasks = []
         self.video_slot = None
         self.mode = 0
@@ -148,6 +178,7 @@ class Channels:
             if self.link:
                 self.link.socket.close()
             self.link = self.atask = self.sctp = self.dtls = self.dc = None
+            self.guest_board = None
             self.board.clear()
         if keep == 0:
             if self.btask:
@@ -159,6 +190,8 @@ class Channels:
             self.bdc = "Off"
 
     def peer_media(self, body):
+        if self.peer_sdp and dtmf.negotiate(body) != dtmf.negotiate(self.peer_sdp):
+            raise ValueError("DC update cannot change telephone events")
         if video.destination(body) != self.peer_video:
             raise ValueError("DC update cannot change video")
         if endpoint(body, "audio") != self.peer_audio or not re.search(
@@ -185,8 +218,7 @@ class Channels:
             self.bdc = "Opening"
             self.btask = asyncio.create_task(bootstrap(self, self.identity, self.blink))
         if wanted == 2 and not self.atask:
-            if self.ims:
-                self.link.destination = endpoint(media, "application")
+            self.set_media(self.link, endpoint(media, "application"), 4)
             self.atask = asyncio.create_task(self.connect(media))
 
     def respond(self, h, code, body=""):
@@ -204,12 +236,25 @@ class Channels:
             self.seq += 1
             self.send("INVITE", body=self.pending_change["sdp"])
 
-    async def change(self, wanted, remote=None, video_on=None):
+    async def change(
+        self, wanted, remote=None, video_on=None, hold=None, after=None, conference=None
+    ):
         if self.pending_change or self.state != "Connected":
             raise ValueError("A connected call with no pending update is required")
         self.error = ""
         candidate = None
-        if video_on is not None:
+        if hold is not None:
+            self.version += 1
+            sdp = re.sub(
+                r"(?m)^(o=\S+ \d+ )\d+", lambda m: m[1] + str(self.version), self.sdp
+            )
+            answer = "inactive" if hold else "sendrecv"
+            if remote and hold_direction(self.peer_sdp, remote[1]) == "sendonly":
+                answer = "recvonly"
+            sdp = direction(sdp, answer)
+        elif self.held or self.remote_held:
+            raise ValueError("Resume media before changing it")
+        elif video_on is not None:
             if video_on == bool(self.video) or wanted != self.mode:
                 raise ValueError("Invalid video transition")
             if video_on:
@@ -235,6 +280,11 @@ class Channels:
             remote=remote,
             video_on=video_on,
             candidate=candidate,
+            hold=hold,
+            after=after,
+            conference=conference,
+            partner=self.lines.focus.call if conference else None,
+            bridge=self.lines.bridge if conference and video_on is not None else None,
         )
         if remote:
             h, body = remote
@@ -255,16 +305,42 @@ class Channels:
         change = self.pending_change
         if self.change_timer and self.change_timer != asyncio.current_task():
             self.change_timer.cancel()
+        bridge = change["bridge"]
+        if bridge is not self.lines.bridge:
+            bridge = None  # Guest left while the offer was outstanding.
         if error:
+            if change.get("conference") and not change["bridge"]:
+                self.lines.focus.error = error
             self.error = error
             self.note(error)
             if change["remote"]:
                 self.last_reply = None
             self.discard_change()
-            if change["video_on"] is None:
+            if bridge:
+                await bridge.advance(error)
+            if change["video_on"] is None and change["hold"] is None:
                 await self.stop_channels(self.mode)
             return
         self.pending_change = None
+        if change["hold"] is not None:
+            self.sdp, self.peer_sdp = change["sdp"], body
+            if change["remote"]:
+                self.remote_held = change["hold"]
+            else:
+                self.held = change["hold"]
+            paused = self.held or self.remote_held
+            if self.video:
+                self.video.paused = paused
+            if paused:
+                self.events.queue.clear()
+                self.events.tick = 0
+                await self.live.close()
+            self.note("Media held" if paused else "Media resumed")
+            if change.get("conference"):
+                await self.lines.complete_conference(self, change)
+            if change["after"]:
+                await self.lines.switch(self, *change["after"])
+            return
         if change["video_on"] is not None:
             self.sdp = change["sdp"]
             self.peer_sdp = body
@@ -275,6 +351,9 @@ class Channels:
                 self.start_video(video.destination(body))
             else:
                 await self.stop_video()
+            if bridge:
+                bridge.sync_video()
+                await bridge.advance()
             self.note("Video enabled" if self.video else "Video disabled")
             return
         wanted = change["wanted"]
@@ -297,10 +376,22 @@ class Channels:
                 return True
             if self.last_reply and self.last_reply[0] == cseq:
                 self.respond(h, "200 OK", self.last_reply[1])
-            elif change:
+            elif change or self.lines.transition():
                 self.respond(h, "491 Request Pending")
+            elif self.lines.bridge:
+                self.respond(h, "488 Not Acceptable Here")
             else:
                 try:
+                    offered = hold_direction(self.peer_sdp, body)
+                    if offered in ("inactive", "sendonly") or (
+                        offered == "sendrecv" and self.remote_held
+                    ):
+                        if self.held:
+                            raise ValueError("Local hold in progress")
+                        await self.change(
+                            self.mode, (h, body), hold=offered != "sendrecv"
+                        )
+                        return True
                     enabled = bool(video.destination(body))
                     if enabled != bool(self.video):
                         self.validate_video(body, enabled)
@@ -346,6 +437,13 @@ class Channels:
                 pass
         if code >= 300:
             await self.finish(error=f"Media update rejected ({code}). Audio continues.")
+            return True
+        if change["hold"] is not None:
+            expected = "inactive" if change["hold"] else "sendrecv"
+            if hold_direction(self.peer_sdp, body) != expected:
+                await self.finish(error="Unexpected SDP hold answer")
+            else:
+                await self.finish(body)
             return True
         if change["video_on"] is not None:
             try:

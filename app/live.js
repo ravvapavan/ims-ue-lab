@@ -147,7 +147,7 @@ function liveControls(section,id){
   speaker.onclick=()=>{if(!listen)return start('speaker');listen=false;send('quiet');node?.port.postMessage('clear');release()}
   window.addEventListener('pagehide',()=>{call='';stop()})
   return s=>{
-    const next=s.state==='Connected'?s.call_id:''
+    const next=s.state==='Connected'&&!s.held&&!s.remote_held?s.call_id:''
     if(call!==next){stop();call=next;error.textContent=''}
     box.hidden=!call
     const nextVideo=s.video?.ssrc??null

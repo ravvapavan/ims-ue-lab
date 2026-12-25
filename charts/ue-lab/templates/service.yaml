@@ -1,0 +1,28 @@
+{{- if and .Values.dashboard.auth.enabled (not .Values.dashboard.auth.existingSecret) }}
+{{- fail "Set dashboard.auth.existingSecret when enabling dashboard authentication" }}
+{{- end }}
+{{- if and .Values.service.tls.enabled (not .Values.service.tls.existingSecret) }}
+{{- fail "Set service.tls.existingSecret for native dashboard HTTPS" }}
+{{- end }}
+{{- if and .Values.route.enabled .Values.service.tls.enabled (not .Values.route.tls.enabled) }}
+{{- fail "An HTTP Route cannot target a TLS service. Enable route.tls.enabled for passthrough." }}
+{{- end }}
+{{- if or .Values.service.enabled .Values.route.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-ue
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: ue-lab
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: dashboard
+      protocol: TCP
+      port: {{ .Values.service.port }}
+      targetPort: 8080
+      {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}
+{{- end }}

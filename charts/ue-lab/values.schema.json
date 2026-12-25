@@ -5,14 +5,36 @@
     "image",
     "imagePullSecrets",
     "mode",
+    "ue",
+    "conference",
     "existingSecret",
     "rolloutRevision",
     "podAnnotations",
     "resources",
     "ims",
-    "accounts"
+    "accounts",
+    "service",
+    "route",
+    "dashboard"
   ],
   "properties": {
+    "conference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxParticipants"],
+      "properties": {
+        "maxParticipants": {"type": "integer", "minimum": 3, "maximum": 8}
+      }
+    },
+    "ue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deploymentMode", "count"],
+      "properties": {
+        "count": {"type": "integer", "minimum": 2, "maximum": 26},
+        "deploymentMode": {"enum": ["sharedPod", "onePerPod"]}
+      }
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,
@@ -135,6 +157,7 @@
       }
     },
     "accounts": {
+      "patternProperties": {"^[c-z]$": {"$ref": "#/definitions/override"}},
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -149,13 +172,115 @@
           "$ref": "#/definitions/account"
         }
       }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "type",
+        "port",
+        "nodePort",
+        "tls"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "NodePort",
+            "ClusterIP"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "nodePort": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "existingSecret"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "existingSecret": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "host",
+        "tls"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9][a-z0-9.-]*[a-z0-9]$"
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "dashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auth"
+      ],
+      "properties": {
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "existingSecret"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "existingSecret": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
     "account": {
-      "type": "object",
-      "additionalProperties": false,
+      "allOf": [{"$ref": "#/definitions/override"}],
       "required": [
         "subscriber",
         "auth_username",
@@ -165,7 +290,11 @@
         "audio_port",
         "adc_port",
         "video_port"
-      ],
+      ]
+    },
+    "override": {
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
         "subscriber": {
           "type": "string",

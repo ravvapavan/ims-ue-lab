@@ -1,5 +1,11 @@
 # Two-UE IMS Data Channel implementation guide
 
+See [Multi-party audio, video, live mode changes and shared drawing](CONFERENCE.md) for local mixing and participant controls. See [Phase 10 call controls](CALL-CONTROLS.md) for hold, call waiting and swapping. DTMF targets the selected active call. Hold clears pending digits.
+
+
+For Phase 9, see [multi-UE provisioning and destination dialing](PROVISIONING.md). Two-UE examples below use the default pair.
+
+
 [Mid-call video switching](IMS.md#start-or-stop-video-during-a-call) is implemented in the direct and proxy labs. The audio, bootstrap, whiteboard and video tasks have separate lifetimes.
 
 **Update** — [IMS setup](IMS.md) documents the implemented registration and proxy subset. The broader IMS architecture below remains a target.
@@ -50,7 +56,7 @@ Use a separate configuration profile for each environment. These profiles are pr
 
 | Profile | Signalling | Bootstrap control | Intended evidence |
 |---|---|---|---|
-| Direct | Existing fixed peer sockets | Existing private MF API | Fast transport regression |
+| Direct | Subscriber-selected peer sockets | Existing private MF API | Fast transport regression |
 | Local IMS simulation | Local SIP registrar/proxy plus a session controller that can handle SDP independently on each leg | Mock AS selects the MF using scripted service decisions | Digest registration, routing, BDC offer/answer and application-triggered re-INVITE |
 | External IMS | Existing P-CSCF, S-CSCF and DC-capable TAS | TAS-compatible DCSF and MF interfaces | Vendor interoperability and UAG forwarding |
 

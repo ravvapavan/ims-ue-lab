@@ -1,9 +1,10 @@
-"""Whiteboard bootstrap server for two local UEs."""
+"""Whiteboard bootstrap server for local UEs."""
 
 import asyncio, json, os, re, socket
 from aiohttp import web, ClientSession, ClientTimeout, DummyCookieJar
 from bootstrap import Link, SCRIPT, MF
 from lab import Wire, LabDTLS
+import settings
 
 sessions = {}
 
@@ -15,11 +16,15 @@ async def module():
     async with ClientSession(
         timeout=ClientTimeout(total=5), cookie_jar=DummyCookieJar()
     ) as client:
-        async with client.get(
-            f"http://{host}:{port}/settings", allow_redirects=False
-        ) as res:
-            res.raise_for_status()
-            url = (await res.json())["ims"].get("dc_url")
+        if settings.managed:
+            # No dashboard credentials or TLS bypass needed for the mock MF.
+            url = settings.defaults()["ims"].get("dc_url")
+        else:
+            async with client.get(
+                f"http://{host}:{port}/settings", allow_redirects=False
+            ) as res:
+                res.raise_for_status()
+                url = (await res.json())["ims"].get("dc_url")
         if not url:
             return "200 OK", SCRIPT
         async with client.get(
@@ -80,16 +85,21 @@ async def release(owner):
 
 async def handle(request):
     owner = request.match_info["owner"]
+    if not 10001 <= int(owner) < 10001 + settings.count:
+        raise web.HTTPNotFound()
+    key = (owner, request.query.get("slot", "0"))
+    if key[1] not in {str(i) for i in range(settings.capacity - 1)}:
+        raise web.HTTPBadRequest()
     if request.method == "DELETE":
-        if owner in sessions and sessions[owner][0] == request.query.get("call"):
-            await release(owner)
+        if key in sessions and sessions[key][0] == request.query.get("call"):
+            await release(key)
         return web.Response(status=204)
     data = await request.json()
     offer = data["sdp"]
     port = int(re.search(r"m=application (\d+)", offer)[1])
     if port < 1024:
         raise web.HTTPBadRequest()
-    await release(owner)
+    await release(key)
     wire = (
         await asyncio.get_running_loop().create_datagram_endpoint(
             lambda: Wire("controlling"),
@@ -107,7 +117,7 @@ async def handle(request):
             request.add_done_callback(pending.discard)
 
     task = asyncio.create_task(asyncio.wait_for(link.connect(offer, route), 12))
-    sessions[owner] = (data["call"], link, task, pending)
+    sessions[key] = (data["call"], link, task, pending)
     return web.json_response({"sdp": link.description()})
 
 
@@ -117,7 +127,7 @@ async def cleanup(app):
 
 
 app = web.Application()
-app.router.add_post("/session/{owner:1000[12]}", handle)
-app.router.add_delete("/session/{owner:1000[12]}", handle)
+app.router.add_post("/session/{owner:100[0-9][0-9]}", handle)
+app.router.add_delete("/session/{owner:100[0-9][0-9]}", handle)
 app.on_cleanup.append(cleanup)
 web.run_app(app, host=os.getenv("BIND", "127.0.0.1"), port=8110)

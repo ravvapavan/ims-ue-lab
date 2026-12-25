@@ -5,6 +5,11 @@ image:
   pullPolicy: Always
 imagePullSecrets: []
 mode: direct
+conference:
+  maxParticipants: 3  # 3–8 including host, independent of ue.count
+ue:
+  count: 2  # 2–26, UE-A through UE-Z
+  deploymentMode: sharedPod  # sharedPod or onePerPod
 existingSecret: ""
 # Bump to trigger a replacement after changing the Secret or republishing latest.
 rolloutRevision: "1"
@@ -25,6 +30,8 @@ ims:
   sketch: false
   dc_url: ""
   dc_sha256: ""
+# Each media port also reserves port + 1 for the second dialog.
+# Each UE uses one signalling socket for both calls.
 accounts:
   a:
     subscriber: "10001"
@@ -44,3 +51,22 @@ accounts:
     audio_port: 5072
     adc_port: 5074
     video_port: 5076
+
+# No Service or Route by default. Enabling a Route also creates its Service.
+service:
+  enabled: false
+  type: ClusterIP         # ClusterIP or NodePort
+  port: 8080              # Service port. UE-A always listens on 8080.
+  nodePort: 30080         # Set 0 for automatic allocation.
+  tls:
+    enabled: false        # Native HTTPS on UE-A, including NodePort.
+    existingSecret: ""    # kubernetes.io/tls with tls.crt and tls.key
+route:
+  enabled: false
+  host: ""                # Empty lets OpenShift assign a host.
+  tls:
+    enabled: false        # Edge TLS with the router cert, or passthrough with service TLS.
+dashboard:
+  auth:
+    enabled: false
+    existingSecret: ""    # Separate Secret with username and password

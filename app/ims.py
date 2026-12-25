@@ -99,7 +99,7 @@ def config(side):
         return None
     if mode != "ims":
         raise ValueError("Expected direct or ims mode")
-    return IMS(doc["ims"], doc["ab"[side]], doc["ba"[side]])
+    return IMS(doc["ims"], doc[settings.keys[side]], doc["a" if side else "b"])
 
 
 class IMS:
@@ -109,6 +109,7 @@ class IMS:
         self.domain = cfg["domain"]
         self.number = str(account["subscriber"])
         self.aor = f"sip:{self.number}@{self.domain}"
+        self.default_number = str(other["subscriber"])
         self.target = f"sip:{other['subscriber']}@{self.domain}"
         self.registrar = "sip:" + self.domain
         self.password = account.get("password") or os.getenv(account["password_env"])
@@ -124,7 +125,8 @@ class IMS:
             account[x] for x in ("sip_port", "audio_port", "adc_port", "video_port")
         ]
         if (
-            len(set(self.ports)) != 4
+            len(set(self.ports + [p + 1 for p in self.ports[1:]])) != 7
+            or max(self.ports[1:]) >= 65535
             or any(not 0 < p < 65536 for p in self.ports)
             or self.expiry < 1
         ):
@@ -317,11 +319,13 @@ class IMS:
 
     def request(self, method, auth=None, error_ack=False, body=None):
         ue = self.ue
-        initial = ue.state != "Connected" and (method == "INVITE" or error_ack)
+        initial = ue.state != "Connected" and (
+            method in ("INVITE", "CANCEL") or error_ack
+        )
         target = self.target if initial else self.dialog_uri
         if method == "INVITE":
             self.invvia = self.via()
-        via = self.invvia if method == "INVITE" or error_ack else self.via()
+        via = self.invvia if method in ("INVITE", "CANCEL") or error_ack else self.via()
         routes = self.routes
         if initial:
             routes = [r for r in [self.cfg.get("outbound_route"), *self.service] if r]
@@ -345,7 +349,8 @@ class IMS:
 
     def timer_stop(self):
         if self.dialog_timer:
-            self.dialog_timer.cancel()
+            if self.dialog_timer != asyncio.current_task():
+                self.dialog_timer.cancel()
 
     def arm(self):
         self.timer_stop()
@@ -438,6 +443,8 @@ class IMS:
             self.to_header = h["From"]
             self.cseq = 0
             self.routes = h.get_all("Record-Route", [])
+            source = re.search(r"(?i)sip:([^@;>]+)@", h["From"])
+            ue.party = source[1] if source else "Unknown"
             ue.state = "Incoming"
             self.reply(h, "180 Ringing")
             self.arm()
@@ -453,7 +460,7 @@ class IMS:
             self.to_header = h["To"]
             if code >= 300:
                 self.request("ACK", error_ack=True)
-                if code in (401, 407) and self.cseq == 1:
+                if not ue.cancelling and code in (401, 407) and self.cseq == 1:
                     self.cseq += 1
                     self.to_header = f"<{self.target}>"
                     try:
@@ -476,6 +483,11 @@ class IMS:
                 )
             )
             self.request("ACK")
+            if ue.cancelling:
+                self.cseq += 1
+                self.request("BYE")
+                await ue.reset()
+                return
             try:
                 self.media(body)
             except Exception:

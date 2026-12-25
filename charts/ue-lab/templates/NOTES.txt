@@ -1,4 +1,21 @@
-Run the following on the workstation with cluster access.
-oc -n {{ .Release.Namespace }} port-forward deploy/{{ .Release.Name }}-ue 8105:8080
-Open http://127.0.0.1:8105/ while forwarding is active.
-Pod readiness checks the local processes. Verify both IMS registrations separately.
+{{- $name := printf "%s-ue" .Release.Name -}}
+{{- $http := ternary "https" "http" .Values.service.tls.enabled -}}
+{{- if .Values.route.enabled }}
+Dashboard Route:
+  echo "{{ ternary "https" "http" .Values.route.tls.enabled }}://$(oc -n {{ .Release.Namespace }} get route {{ $name }} -o jsonpath='{.spec.host}')/"
+{{- end }}
+{{- if and (or .Values.service.enabled .Values.route.enabled) (eq .Values.service.type "NodePort") }}
+Dashboard NodePort:
+  oc -n {{ .Release.Namespace }} get svc {{ $name }} -o jsonpath='{.spec.ports[0].nodePort}'
+  Open {{ $http }}://<reachable-node>:<nodePort>/
+{{- else if not .Values.route.enabled }}
+  oc -n {{ .Release.Namespace }} port-forward deploy/{{ $name }} 8105:8080
+  Open {{ $http }}://127.0.0.1:8105/ while forwarding is active.
+{{- end }}
+{{- if and (or .Values.service.enabled .Values.route.enabled) (not .Values.dashboard.auth.enabled) }}
+WARNING: Dashboard controls are unauthenticated. Restrict network access.
+{{- end }}
+{{- if and .Values.dashboard.auth.enabled (not .Values.service.tls.enabled) }}
+Basic authentication requires a trusted encrypted path. Do not send credentials to a plain HTTP endpoint.
+{{- end }}
+Pod readiness checks local listeners. Verify all {{ .Values.ue.count }} UEs in the dashboard.

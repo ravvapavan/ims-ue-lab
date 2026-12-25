@@ -6,6 +6,13 @@ from pathlib import Path
 import yaml
 from urllib.parse import urlsplit
 
+capacity = int(os.getenv("CONFERENCE_MAX_PARTICIPANTS", "3"))
+if not 3 <= capacity <= 8:
+    raise ValueError("Conference capacity must be 3 through 8")
+count = int(os.getenv("UE_COUNT", "2"))
+if not 2 <= count <= 26:
+    raise ValueError("UE_COUNT must be 2 through 26")
+keys = "abcdefghijklmnopqrstuvwxyz"[:count]
 root = Path(__file__).resolve().parent
 managed = os.getenv("UE_CONFIG_MANAGED", "").lower() == "true"
 config_dir = root / "config" if (root / "config").is_dir() else root.parent / "config"
@@ -24,7 +31,7 @@ def defaults():
     d["mode"] = os.getenv("UE_MODE", d["mode"])
     if os.getenv("IMS_SKETCH"):
         d["ims"]["sketch"] = os.environ["IMS_SKETCH"].lower() == "true"
-    for k in "ab":
+    for k in keys:
         d[k] = read("ue-" + k)
         d[k].setdefault("video_port", 5066 if k == "a" else 5076)
     return d
@@ -42,7 +49,7 @@ def public(d):
         "mode": d["mode"],
         **{
             k: {f: d[k].get(f, "") for f in fields}
-            for k, fields in [("ims", network), ("a", account), ("b", account)]
+            for k, fields in [("ims", network), *((key, account) for key in keys)]
         },
     }
 
@@ -113,10 +120,16 @@ def parse(data, old):
     d["ims"]["dc_sha256"] = pin
     if d["a"]["subscriber"] == d["b"]["subscriber"]:
         raise ValueError("Use different subscribers")
-    for k in "ab":
+    for k in keys:
         a = d[k]
-        if len({a[f] for f in account if f.endswith("_port")}) != 4:
-            raise ValueError("Use four different ports per UE")
+        media = [a[f] for f in ("audio_port", "adc_port", "video_port")]
+        if (
+            len(set([a["sip_port"], *media, *(v + 1 for v in media)])) != 7
+            or max(media) >= 65535
+        ):
+            raise ValueError(
+                "Reserve each media port and its next port for the second call"
+            )
         pw = data[k].get("password", "")
         if not isinstance(pw, str) or len(pw) > 512:
             raise ValueError("Invalid password")

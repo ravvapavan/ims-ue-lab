@@ -1,5 +1,8 @@
 # Two-UE simulator configuration and call testing
 
+For Phase 9, see [multi-UE provisioning and destination dialing](PROVISIONING.md). Two-UE examples below use the default pair.
+
+
 Run from the repository root. The commands below describe local Compose variants. For cluster deployments use [OpenShift](OPENSHIFT.md) and use the forwarded dashboard port. Network settings are read-only in managed mode.
 
 ## Start or stop video during a call
@@ -249,7 +252,7 @@ video_port: 5076
 | `password_env` | Name of the variable holding the password. Keep it aligned with [compose.ims.yaml](../compose.ims.yaml). Never put a password in the YAML. |
 | `local_ip` | Address the UE can bind inside its network namespace. Blank selects the container's LOCAL address. |
 | `advertised_ip` | Reachable IPv4 address for Via, Contact and SDP. Blank uses the bind address. A Docker bridge IP is often unreachable from the external lab. |
-| `sip_port`, `audio_port`, `adc_port`, `video_port` | Four distinct UDP ports for signalling, PCMA, peer DC and H.264. Match host mappings when using NAT. |
+| `sip_port`, `audio_port`, `adc_port`, `video_port` | Four base UDP ports for signalling, PCMA, peer DC and H.264. Also reserve the port above each media port for [second calls](CALL-CONTROLS.md). Match host mappings when using NAT. |
 
 ### Environment and ports
 
@@ -336,7 +339,7 @@ pair_compose down
 
 ## Scope and boundaries
 
-* Supported subset: one call per UE, UDP from a single fixed proxy IP and port, SIP Digest MD5 or SHA-256 with auth or no qop, one challenge retry per request, refresh at 80% of granted lifetime and expiry-zero deregistration. IMS AKA, IPsec, TLS, DNS SRV failover, strict routing, reliable provisional responses, preconditions and full SIP transaction recovery are outside this prototype.
+* Supported subset: two ordinary calls per UE with one active audio/video path or a [local multi-party audio or video conference](CONFERENCE.md), UDP from a single fixed proxy IP and port, SIP Digest MD5 or SHA-256 with auth or no qop, one challenge retry per request, refresh at 80% of granted lifetime and expiry-zero deregistration. IMS AKA, IPsec, TLS, DNS SRV failover, strict routing, reliable provisional responses, preconditions and full SIP transaction recovery are outside this prototype.
 * Start with PCMA payload 8 and a final 200 OK containing SDP. The simulator sends silence. Use matching peers with audio first. Generated H.264 video is optional. Live microphone and camera controls are available in the browser media builds. If sketch is enabled and Feature-Caps advertises support, the user can add or release experimental ADC 1000 during the call. That mode uses the local mock MF bootstrap and does not implement network-controlled IMS BDC negotiation. No real P-CSCF or UAG tested here.
 * Signalling uses the configured UDP next hop. Media follows SDP per media section and accepts inbound packets from the negotiated tuple. Networks with asymmetric RTP may require additional support.
 * Native execution needs both requirements.txt and requirements-ims.txt. UE_MODE overrides config/ims.yaml. IMS_CONFIG_DIR can select another directory with the same three YAML files. The local test proxy is a Docker-only test setup in this guide.

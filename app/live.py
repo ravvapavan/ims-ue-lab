@@ -3,7 +3,7 @@
 import asyncio
 from collections import deque
 import time
-from aiohttp import web, WSMsgType
+from aiohttp import web, WSMsgType, WSServerHandshakeError
 
 FRAME_BYTES = 480 * 270 * 4
 SILENCE = b"\xd5" * 160
@@ -108,9 +108,15 @@ async def relay(src, dst):
 
 
 async def proxy(r, url):
-    async with r.app["client"].ws_connect(
-        url, origin=url.split("/media/")[0].replace("ws://", "http://")
-    ) as peer:
+    try:
+        peer = await r.app["client"].ws_connect(
+            url, origin=url.split("/media/")[0].replace("ws://", "http://")
+        )
+    except WSServerHandshakeError as exc:
+        if exc.status == 409:
+            raise web.HTTPConflict(text="Media session changed")
+        raise web.HTTPBadGateway() from exc
+    async with peer:
         ws = web.WebSocketResponse(max_msg_size=FRAME_BYTES + 1, heartbeat=10)
         await ws.prepare(r)
         tasks = [

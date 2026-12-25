@@ -1,4 +1,4 @@
-"""Bidirectional H.264 test media for the fixed two-UE lab."""
+"""Bidirectional H.264 test media and multi-party composition."""
 
 import asyncio
 from fractions import Fraction
@@ -38,6 +38,34 @@ def description(port):
     )
 
 
+def tile(frame, columns):
+    width, height = (240, 134) if columns == 2 else (160, 90)
+    small = frame.reformat(width=width, height=height, format="rgba")
+    plane = small.planes[0]
+    pixels = memoryview(plane)
+    return tuple(
+        bytes(pixels[i : i + width * 4])
+        for i in range(0, height * plane.line_size, plane.line_size)
+    )
+
+
+def mosaic(*pictures):
+    columns = 2 if len(pictures) <= 4 else 3
+    width, height = (240, 134) if columns == 2 else (160, 90)
+    top = (270 - height * ((len(pictures) + columns - 1) // columns)) // 2
+    canvas = bytearray(480 * 270 * 4)
+    for index, rows in enumerate(pictures):
+        if not rows or len(rows) != height:
+            continue
+        y, x = divmod(index, columns)
+        for row, pixels in enumerate(rows):
+            start = ((top + y * height + row) * 480 + x * width) * 4
+            canvas[start : start + len(pixels)] = pixels
+    result = av.VideoFrame(480, 270, "rgba")
+    result.planes[0].update(canvas)
+    return result.reformat(format="yuv420p")
+
+
 class Pattern:
     def __init__(self, mirror):
         self.graph = g = av.filter.Graph()
@@ -49,10 +77,11 @@ class Pattern:
         self.sink = g.add("buffersink")
         source.link_to(self.sink)
         g.configure()
+        self.layout = None
         self.encoder = H264Encoder()
         self.encoder.target_bitrate = 600000
 
-    def encode(self, rgba=None):
+    def encode(self, rgba=None, layout=None, peer=None):
         frame = self.sink.pull()
         if rgba is not None:
             camera = av.VideoFrame(480, 270, "rgba")
@@ -61,7 +90,15 @@ class Pattern:
             camera.pts = frame.pts
             camera.time_base = frame.time_base
             frame = camera
-        return self.encoder.encode(frame, force_keyframe=frame.pts % FPS == 0)
+        if layout:
+            combined = mosaic(tile(frame, layout[3]), *peer)
+            combined.pts, combined.time_base = frame.pts, frame.time_base
+            frame = combined
+        changed = self.layout is not layout
+        self.layout = layout
+        return self.encoder.encode(
+            frame, force_keyframe=changed or frame.pts % FPS == 0
+        )
 
 
 class Receiver:
@@ -70,13 +107,16 @@ class Receiver:
         self.decoder.thread_count = 1
         self.jpeg = None
 
-    def decode(self, unit):
+    def decode(self, unit, joined=False):
         frames = self.decoder.decode(av.Packet(unit))
         if not frames:
             return None
         frame = frames[-1]
         if frame.width > 1280 or frame.height > 720:
             raise ValueError("Unexpected resolution")
+        return tile(frame, joined) if joined else None, self.preview(frame)
+
+    def preview(self, frame):
         if not self.jpeg:
             self.jpeg = av.CodecContext.create("mjpeg", "w")
             self.jpeg.width = frame.width
@@ -92,10 +132,31 @@ class Video:
         self.live = live
         self.wire, self.side, self.note = wire, side, note
         self.ssrc = secrets.randbits(32)
+        self.paused = False
         self.peer_ssrc = None
         self.tx = self.rx = self.frames = self.gaps = self.errors = 0
         self.preview = None
         self.failure = ""
+        self.layout = self.picture = self.gallery = None
+
+    def join(self, host, peer, primary):
+        self.layout = (
+            host,
+            peer,
+            Receiver() if primary else None,
+            2 if len(peer) < 4 else 3,
+        )
+
+    def leave(self):
+        self.layout = self.picture = self.gallery = None
+
+    def compose(self, source, rgba, layout, own, peer):
+        # The guest gets the host and the opposite guest, never its own image.
+        encoded = source.encode(rgba, layout, peer)
+        gallery = None
+        if layout and layout[2]:
+            gallery = layout[2].preview(mosaic(own, *peer))
+        return encoded, gallery
 
     def status(self):
         return dict(
@@ -122,9 +183,19 @@ class Video:
         loop = asyncio.get_running_loop()
         deadline = loop.time()
         while True:
-            payloads, timestamp = await asyncio.to_thread(
-                source.encode, self.live.frame()
+            if self.paused:
+                await asyncio.sleep(0.05)
+                deadline = loop.time()
+                continue
+            layout = self.layout
+            live = layout[0] if layout else self.live
+            peer = [v.picture for v in layout[1]] if layout else None
+            (payloads, timestamp), gallery = await asyncio.to_thread(
+                self.compose, source, live.frame(), layout, self.picture, peer
             )
+            if self.paused or layout is not self.layout:
+                continue
+            self.gallery = gallery
             for i, payload in enumerate(payloads):
                 marker = 128 if i == len(payloads) - 1 else 0
                 header = struct.pack(
@@ -148,6 +219,8 @@ class Video:
         damaged = False
         while True:
             data = await self.wire._recv()
+            if self.paused:
+                continue
             try:
                 p = RtpPacket.parse(data)
                 if p.payload_type != PT:
@@ -171,10 +244,15 @@ class Video:
                 if len(unit) > 1024 * 1024:
                     raise ValueError("Frame too large")
                 if p.marker:
-                    preview = await asyncio.to_thread(decoder.decode, bytes(unit))
+                    layout = self.layout
+                    preview = await asyncio.to_thread(
+                        decoder.decode, bytes(unit), layout[3] if layout else 0
+                    )
                     unit.clear()
                     if preview:
-                        self.preview = preview
+                        picture, self.preview = preview
+                        if layout and layout is self.layout:
+                            self.picture = picture
                         self.frames += 1
             except (ValueError, IndexError, av.error.FFmpegError) as exc:
                 damaged = True

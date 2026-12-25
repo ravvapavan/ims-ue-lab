@@ -103,7 +103,7 @@ async def bootstrap(ue, identity, link):
     ip = socket.gethostbyname(MF)
     ue.application = None
     ue.bdc = "Opening"
-    url = f"http://{MF}:8110/session/{identity}"
+    url = f"http://{MF}:8110/session/{identity}?slot={ue.slot}"
     async with ClientSession(timeout=ClientTimeout(total=4)) as client:
         try:
             offer = link.description()

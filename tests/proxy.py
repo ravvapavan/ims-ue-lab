@@ -1,11 +1,14 @@
-"""Isolated test fixture for two fixed accounts. No external forwarding."""
+"""Isolated test fixture for local accounts. No external forwarding."""
 
 import hashlib, hmac, os, re, secrets, socket, time
 from urllib.request import parse_http_list, parse_keqv_list
 from email.parser import Parser
 
 domain = "ims.lab.invalid"
-users = {"10001": os.environ["UE_A_PASSWORD"], "10002": os.environ["UE_B_PASSWORD"]}
+users = {
+    str(10001 + i): os.environ[f"UE_{chr(65+i)}_PASSWORD"]
+    for i in range(int(os.getenv("UE_COUNT", "2")))
+}
 registrations = {}
 transactions = {}
 nonces = {}
@@ -48,7 +51,7 @@ def process(packet, source):
         return
     user = re.search(r"sip:([^@]+)@", h["From"])[1]
     target = re.search(r"sip:([^@]+)@", h["To"])[1]
-    if user not in users or target not in users:
+    if user not in users:
         return
 
     def reply(code, extra=""):
@@ -57,6 +60,14 @@ def process(packet, source):
             text += k + ": " + h[k] + "\r\n"
         sock.sendto((text + extra + "Content-Length: 0\r\n\r\n").encode(), source)
 
+    if target not in users:
+        if (
+            method == "INVITE"
+            and user in registrations
+            and registrations[user][0] == source
+        ):
+            reply("404 Not Found")
+        return
     if method in ("REGISTER", "INVITE"):
         reg = method == "REGISTER"
         expected = "sip:" + domain if reg else f"sip:{target}@{domain}"

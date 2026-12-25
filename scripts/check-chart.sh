@@ -34,3 +34,4 @@ for mode in ("direct","ims"):
             assert config==yaml.safe_load((Path("config")/k).read_text()),k
 print("PASS chart defaults, validation and password references")
 PY
+python3 tests/chart_access.py

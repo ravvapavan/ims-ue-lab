@@ -15,6 +15,11 @@ button:disabled{opacity:.42;cursor:default}.sub{background:#edf1f6;color:#26384d
 .sources [aria-pressed=true]{background:var(--ink);color:white}
 .devices video{width:140px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;transform:scaleX(-1)}
 .devices .hint{color:#526273;font-size:12px}.devices output{color:#a82929}
+.screen{margin:12px 0;background:#edf3fa;padding:12px;border-radius:10px}
+.screen span{font-weight:600;font-size:14px}
+.screen output{color:#a82929;font-size:13px}
+.screen img{width:100%;max-height:65vh;object-fit:contain;background:#122334;border-radius:6px;margin-top:10px;cursor:zoom-in}
+.screen img:fullscreen{max-height:none;margin:0;cursor:zoom-out}
 figure{margin:10px 0;background:#142a3a;color:white;border-radius:10px;overflow:hidden}
 figure img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
 figcaption{padding:8px 12px;font:12px ui-monospace,monospace}
@@ -24,17 +29,43 @@ canvas{width:100%;display:block;border:1px solid #d3dfe6;border-radius:9px;touch
 label{display:block;color:#62778a;margin-bottom:5px}
 summary{cursor:pointer;padding:12px 0;font-weight:600}pre{font:12px/1.55 monospace;overflow:auto;max-height:380px;white-space:pre-wrap;overflow-wrap:anywhere;background:#162d40;color:#dcf3fa;padding:14px}
 footer{margin-top:18px;color:#586874;font-size:13px}#error{color:#a82929} @media(max-width:780px){main{grid-template-columns:1fr}body{padding:15px}}
+.tones{border:1px solid #d8e0e5;border-radius:10px;padding:14px;margin:12px 0}
+.tones output{font:600 16px monospace;letter-spacing:2px;overflow-wrap:anywhere;color:var(--ink)}
+.tones form{display:flex;gap:8px;margin:12px 0}
+.tones input{min-width:0;width:100%;border:1px solid #b6cbd6;border-radius:7px;padding:9px;font:16px monospace}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.keys button{font-size:17px;background:#edf2f7;color:var(--ink)}
+.keys button:active{background:var(--ink);color:white}
+.tones summary{font-size:14px}
+.dial{margin-top:15px}.dial input{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #b6cbd6;border-radius:8px;font:16px ui-monospace,monospace;color:#183347}
+.dial-error{color:#a82929;font-size:14px;overflow-wrap:anywhere}
+.other-line,.second-line{margin:12px 0;border:1px solid #c9d8e2;border-radius:10px;padding:12px;background:#f6fafc}
+.other-line.waiting{background:#fff4d8;border-color:#dfbb63}
+.other-line .row{justify-content:flex-start;margin-top:10px}
+.second-line summary{padding:0;color:var(--ink)}
+.second-line select{margin-bottom:10px}
+.second-line button{width:100%}
+nav button{min-width:100px}
+strong.paused{background:#fff4d8;color:#825000}
+.conference{border:1px solid #b6d8d2;background:#f3faf8;border-radius:12px;padding:14px;margin:12px 0}
+.conference h3{margin:0 0 9px;font-size:16px;color:#14594d}
+.conference .row{padding:9px 0;border-top:1px solid #d4e6e0}
+.conference .member{flex:1;min-width:104px;overflow-wrap:anywhere;font-weight:600}
+.conference button{padding:8px 11px;font-size:13px}
+.conference .muted{color:#995010}
+.conference .note{font-size:13px;color:#475e61;line-height:1.5}
 </style>
-<header><div><small>LOCAL LAB &nbsp; / &nbsp; SIP · UDP</small><h1>Two-UE simulator</h1></div><div class="row"><button id="configure">Network &amp; accounts</button><button class="sub" id="reset">Reset both UEs</button></div></header>
-<p>Choose a call type on either UE. Either UE can start or stop video and DC during the call.</p>
+<header><div><small>LOCAL LAB &nbsp; / &nbsp; SIP · UDP</small><h1>IMS UE simulator</h1></div><div class="row"><button id="configure">Network &amp; accounts</button><button class="sub" id="reset">Reset all UEs</button></div></header>
+<p>Select a lab subscriber or enter an IMS destination number. Choose a call type and press Call.</p>
 <div id="error" role="alert"></div><main></main>
-<footer>Direct peers · PCMA audio at 8 kHz · GSMA sample adaptation · One stroke sends on release. Reset both UEs to recover a stalled test.</footer>
+<footer>Direct peers · PCMA audio at 8 kHz · GSMA sample adaptation · Shared boards stream strokes as you draw. Reset all UEs to recover a stalled test.</footer>
 <script src="/live.js"></script>
+<script src="/screen.js"></script>
 <script>
 const errorBox=document.querySelector('#error')
 async function api(id,cmd,data){
  const r=await fetch('/api/'+id+'/'+cmd,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
- if(!r.ok)throw Error(id+' '+cmd+' failed ('+r.status+')')
+ if(!r.ok)throw Error(id+' '+cmd+' · '+(await r.text()).slice(0,140))
  return r.json()
 }
 function show(e){errorBox.textContent=e.message}
@@ -43,6 +74,57 @@ function panel(id,name,ink){
  el.innerHTML='<div class="row"><h2>UE '+name+' · '+id+'</h2><strong>Starting</strong></div><div class="reg"></div><label style="margin-top:16px">Call type<select><option value="audio">Audio only</option><option value="bootstrap">Audio + bootstrap DC</option><option value="whiteboard">Audio + bootstrap DC + whiteboard</option><option value="video">Video + audio</option><option value="video-bootstrap">Video + audio + bootstrap DC</option><option value="video-whiteboard">Video + audio + bootstrap DC + whiteboard</option></select></label><div class="phase" role="status"></div><nav></nav><figure hidden><img alt="Decoded remote video"><figcaption></figcaption></figure><div class="stats"></div><canvas width="920" height="480" aria-label="UE '+name+' whiteboard"></canvas><div class="row" style="margin-top:10px"><small></small><button class="sub">Clear both</button></div><details><summary>SIP, SDP & bootstrap trace</summary><pre></pre></details>'
  document.querySelector('main').append(el)
  const q=s=>el.querySelector(s), c=q('canvas'),ctx=c.getContext('2d'),clear=q('button')
+ const dial=document.createElement('label')
+ dial.className='dial'
+ dial.innerHTML='Destination number<input type="tel" autocomplete="off" maxlength="33" list="peers-'+id+'"><datalist id="peers-'+id+'"></datalist>'
+ q('.reg').after(dial)
+ const dest=dial.querySelector('input'),options=dial.querySelector('datalist')
+ const problem=document.createElement('div')
+ problem.className='dial-error';problem.setAttribute('role','alert')
+ dial.after(problem)
+ let chosen=false,choices='',refreshDial=()=>{}
+ dest.oninput=()=>{chosen=true;problem.textContent='';refreshDial()}
+ const tones=document.createElement('div')
+ tones.className='tones'
+ tones.hidden=true
+ tones.innerHTML=`<label>Received DTMF</label><output aria-live="polite">—</output>
+   <details><summary>DTMF keypad</summary><div class="keys"></div>
+   <form><input type="tel" aria-label="DTMF sequence" placeholder="Sequence, e.g. 1123#" maxlength="32" required autocomplete="off"><button>Send</button></form></details>
+   <span></span><div class="tone-error" role="alert"></div>`
+ q('nav').after(tones)
+ const form=tones.querySelector('form'), digits=form.querySelector('input')
+ let dialog='',allowed='',chain=Promise.resolve()
+ function sendDigits(value){
+   const error=tones.querySelector('.tone-error')
+   error.textContent=''
+   if(!dialog||!value||[...value].some(k=>!allowed.includes(k))){
+     error.textContent='Use only these negotiated keys '+allowed;return
+   }
+   const call_id=dialog
+   chain=chain.then(()=>api(id,'dtmf',{digits:value,call_id})).catch(e=>{error.textContent=e.message})
+ }
+ for(const key of '123456789*0#'){
+   const b=document.createElement('button')
+   b.textContent=key
+   b.onclick=()=>sendDigits(key)
+   tones.querySelector('.keys').append(b)
+ }
+ form.onsubmit=e=>{e.preventDefault();sendDigits(digits.value.toUpperCase());digits.value=''}
+ const otherLine=document.createElement('div')
+ otherLine.className='other-line';otherLine.hidden=true
+ otherLine.innerHTML='<div role="status"></div><div class="row"></div>'
+ const add=document.createElement('details')
+ add.className='second-line';add.hidden=true
+ add.innerHTML='<summary>Add call</summary><label class="dial">Second destination<input type="tel" maxlength="33" autocomplete="off" list="peers-'+id+'"></label><label>Second call type</label><button>Start second call</button>'
+ const secondType=q('select').cloneNode(true),secondNumber=add.querySelector('input'),place=add.querySelector('button')
+ add.querySelector('label:last-of-type').append(secondType)
+ const alert=document.createElement('div')
+ alert.className='dial-error';alert.setAttribute('role','alert')
+ q('nav').before(otherLine,alert)
+ q('nav').after(add)
+ const roster=document.createElement('div')
+ roster.className='conference';roster.hidden=true
+ otherLine.before(roster)
  const updateLive=liveControls(el,id)
  let points=[],strokes=[],ready=false
  function paint(d){
@@ -51,8 +133,15 @@ function panel(id,name,ink){
   for(const p of d.pointList)ctx.lineTo(p.x,p.y)
   ctx.stroke()
  }
- let demo=null
- const create=sketchDemo=>sketchDemo({send:bytes=>api(id,'draw',JSON.parse(new TextDecoder().decode(bytes))).catch(show)},(op,args)=>{
+ let demo=null,room=null,lastChunk=0
+ let queue=Promise.resolve()
+ function submit(bytes){
+   const item=JSON.parse(new TextDecoder().decode(bytes))
+   const data=room?{room,item}:item
+   queue=queue.then(()=>api(id,'draw',data)).catch(show)
+   return queue
+ }
+ const create=sketchDemo=>sketchDemo({send:submit},(op,args)=>{
   if(op==='addDrawingInfo')paint(args.drawingInfo)
   else ready=op==='openSketchBoard'
  })
@@ -64,14 +153,23 @@ function panel(id,name,ink){
  }
  function point(e){
   const r=c.getBoundingClientRect()
-  return {x:Math.round((e.clientX-r.left)*920/r.width),y:Math.round((e.clientY-r.top)*480/r.height)}
+  return {x:Math.min(920,Math.max(0,Math.round((e.clientX-r.left)*920/r.width))),y:Math.min(480,Math.max(0,Math.round((e.clientY-r.top)*480/r.height)))}
  }
- c.onpointerdown=e=>{if(ready){c.setPointerCapture(e.pointerId);points=[point(e)]}}
- c.onpointermove=e=>{if(points.length&&points.length<510){points.push(point(e));render()}}
+ c.onpointerdown=e=>{if(ready){c.setPointerCapture(e.pointerId);points=[point(e)];lastChunk=performance.now()}}
+ c.onpointermove=e=>{
+   if(!points.length||!ready)return
+   if(points.length<510)points.push(point(e))
+   render()
+   if(room&&(performance.now()-lastChunk>=65||points.length>=510)){
+     send({pointList:points,width:6,color:ink})
+     points=[points.at(-1)];lastChunk=performance.now()
+   }
+ }
  c.onpointerup=e=>{if(points.length){points.push(point(e));send({pointList:points,width:6,color:ink});points=[]}}
  c.onpointercancel=()=>points=[]
  clear.onclick=()=>send({clear:true})
- const viewer=q('figure'),img=q('img')
+ const viewer=q('figure'),img=q('figure img')
+ const updateScreen=screenControls(viewer)
  let activeVideo=false,loading=false
  img.onload=img.onerror=()=>{loading=false}
  setInterval(()=>{
@@ -81,56 +179,236 @@ function panel(id,name,ink){
    }
  },80)
  let prev=''
- return async (s,o)=>{
+ return async (s,all)=>{
   updateLive(s)
-  const status=q('strong');status.textContent=s.state;status.className=s.state==='Connected'?'live':''
+  const paused=s.held||s.remote_held,other=s.other_call
+  const host=all.find(x=>x.conference?.members.some(m=>m.id===s.call_id&&m.id!=='host'))
+  const conf=host?.conference,organizer=!!s.conference
+  const member=conf?.members.find(m=>m.id===(organizer?'host':s.call_id))
+  updateScreen(host,member)
+  const changing=host?.conference_pending||s.conference_pending
+  const status=q('strong')
+  status.textContent=s.held?'On hold':s.remote_held?'Held by peer':s.state
+  status.className=paused?'paused':s.state==='Connected'?'live':''
+  if(dialog!==s.call_id){
+    demo=null;ready=false;points=[];strokes=[]
+    ctx.clearRect(0,0,c.width,c.height)
+    add.open=false;secondNumber.value='';alert.textContent=''
+  }
+  if(conf)status.textContent=member?.muted?'Muted in conference':organizer?'Hosting':'In conference'
   const n=s.network, ims=n.mode==='ims'
   const ident=s.network.subscriber
   q('h2').textContent='UE '+name+' · '+ident
+  const peers=all.filter(x=>x.id!==s.id)
+  const numbers=peers.map(x=>x.network.subscriber)
+  if(choices!==numbers.join(',')){
+    choices=numbers.join(',')
+    options.replaceChildren(...numbers.map(number=>new Option(number,number)))
+    if(!chosen)dest.value=numbers[0]||''
+  }
+  const idle=s.state==='Idle'
+  dial.hidden=!idle
+  if(!idle)problem.textContent=''
+  const findPeer=()=>peers.find(x=>x.network.subscriber===(idle?dest.value.trim():s.party))
+  const o=findPeer()||{network:{},bdc:'Ready',dc_supported:true}
   const type=q('select'),busy=s.dc_pending||o.dc_pending,cap=s.dc_supported&&o.dc_supported
   type.parentElement.hidden=s.state!=='Idle'
   for(const opt of type.options)opt.disabled=!cap&&!['audio','video'].includes(opt.value)
   const connected=s.state==='Connected'
+  if(!connected||dialog!==s.call_id){digits.value='';tones.querySelector('.tone-error').textContent='';tones.querySelector('details').open=false}
+  dialog=connected?s.call_id:''
+  tones.hidden=!connected||paused||!!conf
+  allowed=s.dtmf.keys
+  tones.querySelector('output').textContent=s.dtmf.received||'—'
+  tones.querySelector('details').hidden=!allowed
+  for(const key of tones.querySelectorAll('.keys button'))key.disabled=!allowed.includes(key.textContent)
+  tones.querySelector('span').textContent=allowed?'RFC 4733 · PT '+s.dtmf.payload+(s.dtmf.pending?' · '+s.dtmf.pending+' pending':''):'Peer did not negotiate RFC 4733'
   const v=s.video,media=v?'Audio + H.264 video':'Audio'
-  viewer.hidden=!(connected&&v)
+  viewer.hidden=!(connected&&v&&!paused)
   activeVideo=!viewer.hidden&&v.frames>0
   if(viewer.hidden&&img.hasAttribute('src')){img.removeAttribute('src');loading=false}
-  if(v)q('figcaption').textContent=v.failure||('From '+o.network.subscriber+' · H.264 · '+(v.frames?v.frames+' frames decoded':'Waiting for video…'))
-  const detail=busy?(s.video_pending||o.video_pending?'Updating video':'Updating DC'):s.dc_error||(s.bdc==='Failed'?'Bootstrap failed · disable DC and retry':
+  if(conf?.kind==='video'){
+    const others=conf.members.filter(m=>m.id!==member?.id)
+    q('figcaption').textContent=v?.failure||(others.length===2?'Left · '+others[0].number+'    /    Right · '+others[1].number+' · H.264':others.map(x=>x.number).join(' · ')+' · H.264')
+  }else if(v)q('figcaption').textContent=v.failure||('From '+s.party+' · H.264 · '+(v.frames?v.frames+' frames decoded':'Waiting for video…'))
+  const detail=paused?'Media paused':busy?(s.video_pending||o.video_pending?'Updating video':'Updating DC'):s.dc_error||(s.bdc==='Failed'?'Bootstrap failed · disable DC and retry':
     connected?['Active',s.bdc==='Ready'?'Bootstrap ready · whiteboard downloaded':'Downloading whiteboard…','Whiteboard'][s.dc_mode]:
     ['','Bootstrap DC','Whiteboard'][s.offered])
-  q('.phase').textContent=s.state==='Idle'?(cap?'':'DC unavailable · check registration and sketch support'):[media,detail].filter(Boolean).join(' · ')
-  const key=[s.state,o.state,n.registration,o.network.registration,busy,cap,!!v,s.dc_mode,s.bdc,o.bdc].join('/')
+  q('.phase').textContent=s.state==='Idle'?(cap?'':'DC unavailable · check registration and sketch support'):[s.party,media,detail].filter(Boolean).join(' · ')
+  if(conf){
+    const progress={invite:'Calling '+conf.inviting+'…',share:'Opening shared whiteboard…',upgrade:'Adding video…',downgrade:'Stopping video…',rollback:'Restoring previous media…',split:'Separating calls…'}
+    q('.phase').textContent=progress[changing]||conf.board_error||conf.media_error||(conf.members.length+'-way '+conf.kind+' · Hosted by '+host.network.subscriber)
+  }
+  else if(changing)q('.phase').textContent=changing==='merge'?'Joining calls…':'Separating calls…'
+  const canReceive=peer=>peer.state==='Idle'||peer.can_wait
+  add.hidden=!connected||!!other||s.remote_held||!!conf
+  if(add.hidden)add.open=false
+  otherLine.hidden=!other||!!conf
+  otherLine.classList.toggle('waiting',s.waiting)
+  otherLine.firstChild.textContent=other?[(s.waiting?'Call waiting':'On hold'),other.party,other.video?'Video':'Audio',other.dc?'DC':''].filter(Boolean).join(' · '):''
+  const selectSecond=()=>{
+    const number=secondNumber.value.trim()
+    const peer=peers.find(x=>x.network.subscriber===number)
+    place.disabled=busy||!s.can_wait||!(/^[+]?[0-9]{1,32}$/).test(number)||number===ident||number===s.party||(!peer&&!ims)||!!(peer&&!canReceive(peer))
+    for(const opt of secondType.options)opt.disabled=(!s.dc_supported||peer?.dc_supported===false)&&!['audio','video'].includes(opt.value)
+    if(secondType.selectedOptions[0]?.disabled)secondType.value='audio'
+  }
+  secondNumber.oninput=selectSecond
+  selectSecond()
+  async function control(cmd,extra={}){
+    alert.textContent=''
+    try{await api(id,cmd,{...extra,call_id:s.call_id,other_id:other?.call_id||''})}
+    catch(e){alert.textContent=e.message}
+  }
+  place.onclick=()=>control('second',{destination:secondNumber.value.trim(),mode:secondType.value})
+  const conferenceKey=conf?JSON.stringify([conf.id,conf.members,conf.kind,conf.partial,conf.whiteboard,conf.inviting]):''
+  const key=[conferenceKey,changing,s.can_merge,s.state,s.call_id,s.party,s.held,s.remote_held,other?.call_id,other?.state,other?.pending,other?.video,choices,ident,o.state,o.can_wait,n.registration,o.network.registration,busy,cap,!!v,s.dc_mode,s.bdc,o.bdc].join('/')
   if(ims){
    q('.reg').textContent=n.proxy+' · '+n.registration+' · '+n.expires+'s'
   }
   if(prev!==key){
    prev=key;q('nav').replaceChildren()
-   function btn(text,cmd,cls=''){let b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=()=>api(id,cmd,cmd==='call'?{mode:cap?type.value:type.value.startsWith('video')?'video':'audio'}:{}).catch(show);q('nav').append(b);return b}
-   if(s.state==='Idle'){
+   roster.hidden=!conf
+   roster.replaceChildren()
+   if(conf){
+     const heading=document.createElement('h3')
+     heading.textContent=(conf.kind==='video'?'Video':'Audio')+' conference · '+conf.members.length+' participants'
+     roster.append(heading)
+     for(const person of conf.members){
+       const row=document.createElement('div')
+       row.className='row'
+       const label=document.createElement('span')
+       label.className='member'+(person.muted?' muted':'')
+       label.textContent=[person.number,person.id==='host'?'Host':'',person.id===member?.id?'You':'',person.muted?'Muted':''].filter(Boolean).join(' · ')
+       row.append(label)
+       if(organizer){
+         const action=(title,cmd,extra={})=>{
+           const button=document.createElement('button')
+           button.className='sub';button.textContent=title;button.disabled=!!changing
+           button.setAttribute('aria-label',title+' '+person.number)
+           button.onclick=()=>control(cmd,{conference_id:conf.id,member:person.id,...extra})
+           row.append(button)
+         }
+         action(person.muted?'Unmute':'Mute','mute',{muted:!person.muted})
+         if(person.id!=='host')action('Remove','remove')
+       }
+       roster.append(row)
+     }
+     if(organizer&&conf.limit>3){
+       const row=document.createElement('div')
+       row.className='row'
+       if(conf.inviting){
+         const cancel=document.createElement('button')
+         cancel.textContent='Cancel invitation'
+         cancel.onclick=()=>control('cancelinvite',{conference_id:conf.id})
+         row.append(cancel)
+       }else if(conf.members.length<conf.limit){
+         const number=document.createElement('input')
+         number.type='tel';number.placeholder='Participant number'
+         number.setAttribute('aria-label','Participant number')
+         number.setAttribute('list','peers-'+id)
+         number.value=numbers.find(n=>!conf.members.some(m=>m.number===n))||''
+         const invite=document.createElement('button')
+         invite.textContent='Invite participant'
+         invite.disabled=!!changing||conf.partial
+         invite.onclick=()=>control('invite',{conference_id:conf.id,destination:number.value.trim()})
+         row.append(number,invite)
+       }else row.textContent='Conference full · '+conf.limit+' participants'
+       roster.append(row)
+     }
+     const note=document.createElement('div')
+     note.className='note'
+     note.textContent=organizer&&conf.members.length>3?'Reduce to three participants to split calls.':organizer?'Split calls keeps '+s.party+' active and puts '+other.party+' on hold.':'Leaving disconnects your call. The others stay connected.'
+     roster.append(note)
+   }
+   const actions=otherLine.querySelector('.row')
+   actions.replaceChildren()
+   function lineButton(label,cmd,disabled=false){
+     const button=document.createElement('button')
+     button.textContent=label;button.disabled=disabled;button.onclick=()=>control(cmd)
+     if(cmd==='rejectwaiting'||cmd==='endheld')button.className='sub'
+     actions.append(button)
+   }
+   if(s.waiting){
+     lineButton(s.held?'Answer waiting':'Hold & answer','acceptwaiting',busy||s.remote_held)
+     lineButton('Reject waiting','rejectwaiting',busy)
+   }else if(other){
+     if(connected&&!conf){
+       lineButton(v&&other.video?'Merge video calls':'Merge calls','merge',!s.can_merge||busy)
+       if(!!v!==other.video)otherLine.firstChild.textContent+=v?' · Stop video here or swap and start video':' · Start video here or swap and stop video'
+       else if(s.held)otherLine.firstChild.textContent+=' · Resume one call to merge'
+     }
+     if(connected)lineButton('Swap calls','swap',busy||other.pending||s.remote_held)
+     lineButton('End held call','endheld',busy||other.pending)
+   }
+   function btn(text,cmd,cls=''){let b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=()=>control(cmd);q('nav').append(b);return b}
+   if(organizer){
+     const controls=[]
+     if(conf.whiteboard==='open')controls.push(['Stop sharing','unshare','sub'])
+     else if(s.dc_supported)controls.push(['Share whiteboard','share',''])
+     if(conf.kind==='audio')controls.push(['Upgrade to video','upgrade',''])
+     if(conf.kind==='video'||conf.partial)controls.push(['Downgrade to audio','downgrade','sub'])
+     for(const [title,cmd,cls] of [...controls,['Split calls','split','sub'],['End conference','endconference','end']]){
+       const button=btn(title,cmd,cls)
+       button.disabled=!!changing||(cmd==='split'&&conf.members.length>3)
+       button.onclick=()=>control(cmd,{conference_id:conf.id})
+     }
+   }else if(conf){
+     btn('Leave conference','end','end')
+   }else if(s.state==='Idle'){
     if(ims)btn(n.registration==='Registered'?'Deregister':'Register',n.registration==='Registered'?'deregister':'register','sub').disabled=['Registering','Deregistering'].includes(n.registration)
-    btn('Call '+o.network.subscriber,'call').disabled=o.state!=='Idle'||(ims&&n.registration!=='Registered')
+    const call=btn('Call','call')
+    refreshDial=()=>{
+      const number=dest.value.trim()
+      const other=findPeer()
+      const valid=/^[+]?[0-9]{1,32}$/.test(number)&&number!==ident&&(ims||!!other)
+      call.textContent='Call '+number
+      call.disabled=!valid||(ims&&n.registration!=='Registered')||!!(other&&!canReceive(other))
+      if(!valid)problem.textContent=ims?'Enter another number, optionally starting with +.':'Choose another provisioned subscriber.'
+      else if(other&&!canReceive(other))problem.textContent='Destination busy'
+      else problem.textContent=''
+    }
+    refreshDial()
+    call.onclick=async()=>{
+      const destination=dest.value.trim()
+      const dcAllowed=s.dc_supported&&(findPeer()?.dc_supported??true)
+      const mode=dcAllowed?type.value:type.value.startsWith('video')?'video':'audio'
+      call.disabled=true
+      try{await api(id,'call',{destination,mode})}
+      catch(e){problem.textContent=e.message}
+      finally{call.disabled=false}
+    }
    }
    else if(s.state==='Incoming'){btn('Answer','answer');btn('Reject','reject','sub')}
    else if(connected){
+    if(!s.remote_held)btn(s.held?'Resume':'Hold',s.held?'resume':'hold','sub').disabled=busy
+    if(!paused){
     btn(v?'Stop video':'Start video',v?'downgrade':'upgrade','sub').disabled=busy
     if(!s.dc_mode)btn('Enable DC','enable').disabled=busy||!cap
     if(s.dc_mode===1)btn('Open whiteboard','launch').disabled=busy||s.bdc!=='Ready'||o.bdc!=='Ready'
     if(s.dc_mode===2)btn('Close whiteboard','close','sub').disabled=busy
     if(s.dc_mode)btn('Disable DC','disable','sub').disabled=busy
+    }
     btn('End call','end','end')
    }
+   else if(s.state==='Calling')btn('Cancel call','cancel','end')
    else btn(s.state+'…','call').disabled=true
   }
   if(ims){
    document.querySelector('header small').textContent='IMS LAB / SIP UDP'
-   document.querySelector('header+p').textContent='Choose a call type on either registered UE. Either UE can start or stop video and DC during the call.'
+   document.querySelector('header+p').textContent='Dial a lab subscriber or external number from a registered UE.'
    document.querySelector('footer').textContent='IMS proxy mode · PCMA audio · Local sketch only when enabled and supported'
    c.hidden=!n.sketch
    c.style.display=n.sketch?'block':'none'
    clear.style.display=n.sketch?'block':'none'
   }
-  c.style.display=s.dc_mode===2?'block':'none'
+  const shared=s.shared_board
+  const nextRoom=shared?.room||null
+  if(room!==nextRoom){points=[];room=nextRoom}
+  const visible=conf?conf.whiteboard==='open'&&!!shared:s.dc_mode===2
+  if(!visible)points=[]
+  c.style.display=visible?'block':'none'
+  clear.textContent=room?'Clear for everyone':'Clear both'
   clear.style.display=c.style.display
   if(s.bdc==='Ready'&&s.dc_mode===2&&!demo){
    const mod=await import('/api/'+id+'/script?session='+Date.now())
@@ -138,21 +416,36 @@ function panel(id,name,ink){
    demo=create(mod.sketchDemo)
   }
   if(s.bdc!=='Ready'||s.dc_mode!==2){demo=null;ready=false;points=[];ctx.clearRect(0,0,c.width,c.height)}
-  if(demo)demo.imsDCStatus=Number(s.dc==='open')
+  if(demo)demo.imsDCStatus=Number(visible&&s.dc==='open')
   if(demo){if(demo.imsDCStatus)demo.openSketchBoard();else demo.closeSketchBoard()}
   clear.disabled=!ready
   q('.stats').innerHTML=[['Audio RTP TX / RX',s.tx+' / '+s.rx],...(v?[[ 'Video RTP TX / RX',v.tx+' / '+v.rx],['Video gaps / errors',v.gaps+' / '+v.errors]]:[]),['Sketch TX / RX',s.sent+' / '+s.received],['BDC 0 · Sketch',s.bdc],['BDC 10 · Profile',s.bdc],['DTLS · Peer',s.dtls],['Stream 1000',s.dc]].map(([a,b])=>'<div><label>'+a+'</label>'+b+'</div>').join('')
-  q('small').textContent=s.dc_mode!==2?'':ready?'Ready to draw':'Waiting for data channel'
-  strokes=s.board;if(demo)render()
+  q('small').textContent=!visible?'':room?'Shared whiteboard · '+(conf?.members.length||'All')+' participants':ready?'Ready to draw':'Waiting for data channel'
+  strokes=shared?.items||s.board;if(demo)render()
   const trace=s.log.join('\n\n');if(q('pre').textContent!==trace)q('pre').textContent=trace
  }
 }
-const a=panel(10001,'A','#006f67'),b=panel(10002,'B','#4252bc')
-document.querySelector('#reset').onclick=()=>Promise.all([10001,10002].map(i=>api(i,'reset',{}))).catch(show)
+let ids=[],panels=[]
 async function poll(){
- try{const [x,y]=await Promise.all([10001,10002].map(i=>api(i,'status')));await Promise.all([a(x,y),b(y,x)]);errorBox.textContent=''}
- catch(e){show(e)}finally{setTimeout(poll,300)}
+ try{
+   if(!ids.length){
+     ids=await (await fetch('/ues',{cache:'no-store'})).json()
+     document.querySelector('h1').textContent='IMS UE simulator · '+ids.length
+     panels=ids.map((id,i)=>panel(id,String.fromCharCode(65+i),['#006f67','#4252bc','#8c4b20','#7550a3'][i%4]))
+   }
+   const results=await Promise.allSettled(ids.map(id=>api(id,'status')))
+   const online=results.filter(r=>r.status==='fulfilled').map(r=>r.value)
+   const offline=[]
+   await Promise.all(results.map((r,i)=>{
+     const el=document.querySelector('main').children[i]
+     el.inert=r.status==='rejected'
+     if(el.inert){offline.push(ids[i]);el.querySelector('strong').textContent='Unavailable';return}
+     return panels[i](r.value,online)
+   }))
+   errorBox.textContent=offline.length?'Unavailable panels · '+offline.join(', '):''
+ }catch(e){show(e)}finally{setTimeout(poll,300)}
 }
+document.querySelector('#reset').onclick=()=>Promise.all(ids.map(i=>api(i,'reset',{}))).catch(show)
 poll()
 </script><style>
 #prefs{width:min(780px,88vw);border:0;border-radius:16px;color:#16384d;padding:24px}
@@ -188,7 +481,7 @@ poll()
      form.querySelector('p').hidden=managed
      profile=await response.json()
      form.elements.mode.value=profile.mode
-     for(const key of ['ims','a','b']){
+     for(const key of Object.keys(profile).filter(k=>k!=='mode')){
        const group=document.createElement('fieldset')
        group.innerHTML='<legend>'+(key==='ims'?'IMS network':'UE-'+key.toUpperCase())+'</legend>'
        group.disabled=managed

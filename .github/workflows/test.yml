@@ -1,4 +1,4 @@
-name: Two UE integration
+name: IMS UE integration
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -16,6 +16,7 @@ jobs:
           done
           python3 smoke.py
           LAB_PORT=${LAB_PORT:-8092} python3 tests/midcall.py
+          docker compose exec -T -e LAB_PORT=8080 ue-a python - < tests/live_media.py
       - if: failure()
         run: docker compose logs --tail 60
       - if: always()
@@ -37,8 +38,35 @@ jobs:
           python3 tests/ims_smoke.py
           python3 smoke.py
           LAB_PORT=${LAB_PORT:-8092} python3 tests/midcall.py
+          docker compose exec -T -e LAB_PORT=8080 ue-a python - < tests/live_media.py
       - if: always()
         run: docker compose down
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: ue-lines
+      LAB_URL: http://127.0.0.1:8092/
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start four mock IMS subscribers
+        run: |
+          python3 scripts/local-ues.py 4 --max-participants 4 --mock-ims > compose.lines.local.json
+          docker compose -f compose.lines.local.json up -d --build
+      - name: Verify browser call controls
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps --only-shell chromium
+          for id in 10001 10002 10003 10004; do
+            curl -fsS --retry 10 --retry-all-errors --retry-delay 2 "${LAB_URL}api/$id/status" | grep -q Registered
+          done
+          python3 tests/screen_ui.py
+          python3 tests/conference_ui.py
+          python3 tests/lines_ui.py
+          python3 tests/multi_ui.py
+          python3 tests/dtmf_ui.py
+      - if: always()
+        run: docker compose -f compose.lines.local.json down -v
   chart:
     runs-on: ubuntu-latest
     steps:
@@ -47,9 +75,20 @@ jobs:
         with:
           version: v3.17.3
       - run: |
-          python3 -m pip install -r requirements-ims.txt
+          python3 -m pip install -r requirements-ims.txt aiohttp==3.14.5
           bash scripts/check-chart.sh
           node tests/audio-worklet.cjs
           PYTHONPATH=app python3 -m unittest discover -s tests
           docker build -t ims-ue-lab:latest .
           python3 tests/pod_lab.py
+
+  publish:
+    name: Release tested main commit
+    needs: [compose, ims, chart, browser]
+    if: >-
+      success() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml

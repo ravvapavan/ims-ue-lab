@@ -1,0 +1,70 @@
+{{- if eq .Values.ue.deploymentMode "onePerPod" }}
+{{- $accounts := include "lab.accounts" . | fromJson }}
+{{- range $i, $pod := keys $accounts | sortAlpha }}
+{{- $app := ternary "ue-lab" (printf "ue-lab-%s" $pod) (eq $pod "a") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Release.Name }}-peer-{{ $pod }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: {{ $app }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+  ports:
+    - name: internal
+      port: {{ ternary 8110 (int (add 8080 $i)) (eq $pod "a") }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}-peer-{{ $pod }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $app }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              {{- if ne $pod "a" }}
+              app.kubernetes.io/name: ue-lab
+              {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ ternary 8110 (int (add 8080 $i)) (eq $pod "a") }}
+    {{- if and (eq $pod "a") (or $.Values.service.enabled $.Values.route.enabled) }}
+    - ports:
+        - protocol: TCP
+          port: 8080
+    {{- end }}
+    - ports:
+        - protocol: UDP
+          port: 1024
+          endPort: 65535
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+    {{- if eq $.Values.mode "ims" }}
+    - ports:
+        {{- range $n := until (int (mul 3 (sub $.Values.conference.maxParticipants 3))) }}
+        - protocol: UDP
+          port: {{ add 20000 (mul 16 $i) $n }}
+        {{- end }}
+        {{- range $key := list "sip_port" "audio_port" "adc_port" "video_port" }}
+        - protocol: UDP
+          port: {{ index $accounts $pod $key }}
+        {{- if ne $key "sip_port" }}
+        - protocol: UDP
+          port: {{ add (index $accounts $pod $key) 1 }}
+        {{- end }}
+        {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

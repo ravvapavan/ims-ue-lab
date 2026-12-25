@@ -1,19 +1,29 @@
+{{- $split := eq .Values.ue.deploymentMode "onePerPod" }}
+{{- $keys := keys (include "lab.accounts" . | fromJson) | sortAlpha }}
+{{- $names := list }}
+{{- range $key := $keys }}
+{{- $names = append $names (printf "ue-%s" $key) }}
+{{- end }}
+{{- range $pod := ternary $keys (list "a") $split }}
+{{- with $ }}
+{{- $app := ternary "ue-lab" (printf "ue-lab-%s" $pod) (eq $pod "a") }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Release.Name }}-ue
+  name: {{ .Release.Name }}-ue{{ if ne $pod "a" }}-{{ $pod }}{{ end }}
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: ue-lab
+      app.kubernetes.io/name: {{ $app }}
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: ue-lab
+        app.kubernetes.io/name: {{ $app }}
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
         {{- with .Values.podAnnotations }}
@@ -33,8 +43,9 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
-      {{- range $index, $name := list "ue-a" "ue-b" "mf" }}
-        {{- $isUE := lt $index 2 }}
+      {{- range $index, $name := append $names "mf" }}
+        {{- if or (not $split) (eq $name (printf "ue-%s" $pod)) (and (eq $pod "a") (eq $name "mf")) }}
+        {{- $isUE := ne $name "mf" }}
         {{- $port := ternary (add 8080 $index) (int64 8110) $isUE }}
         - name: {{ $name }}
           image: {{ printf "%s:%s" (required "Set image.repository to your registry path" $.Values.image.repository) $.Values.image.tag | quote }}
@@ -47,9 +58,38 @@ spec:
               drop: ["ALL"]
           env:
             - name: BIND
-              value: "127.0.0.1"
+              value: {{ ternary "0.0.0.0" "127.0.0.1" (and $split (ne $index 0)) | quote }}
+            {{- if eq $index 0 }}
+            {{- if or $.Values.service.enabled $.Values.route.enabled }}
+            - name: DASHBOARD_BIND
+              value: "0.0.0.0"
+            {{- end }}
+            {{- if and $.Values.route.enabled $.Values.route.tls.enabled (not $.Values.service.tls.enabled) }}
+            - name: DASHBOARD_EDGE_TLS
+              value: "true"
+            {{- end }}
+            {{- if $.Values.service.tls.enabled }}
+            - name: DASHBOARD_TLS_DIR
+              value: /etc/ue-tls
+            {{- end }}
+            {{- if $.Values.dashboard.auth.enabled }}
+            - name: DASHBOARD_AUTH
+              value: "true"
+            {{- range $key := list "username" "password" }}
+            - name: DASHBOARD_{{ upper $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.dashboard.auth.existingSecret | quote }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            - name: CONFERENCE_MAX_PARTICIPANTS
+              value: {{ $.Values.conference.maxParticipants | quote }}
+            - name: UE_COUNT
+              value: {{ $.Values.ue.count | quote }}
             - name: MF
-              value: "127.0.0.1"
+              value: {{ ternary (printf "%s-peer-a" $.Release.Name) "127.0.0.1" $split | quote }}
             - name: UE_CONFIG_MANAGED
               value: "true"
             - name: IMS_CONFIG_DIR
@@ -57,20 +97,24 @@ spec:
             {{- if $isUE }}
             - name: SIDE
               value: {{ $index | quote }}
-            - name: PEER
-              value: "127.0.0.1"
+            {{- if $split }}
+            - name: UE_PEER_PREFIX
+              value: {{ printf "%s-peer-" $.Release.Name | quote }}
+            {{- end }}
             - name: LOCAL
-              {{- if eq $.Values.mode "ims" }}
+              {{- if or $split (eq $.Values.mode "ims") }}
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
+              {{- else }}
+              value: "127.0.0.1"
+              {{- end }}
+              {{- if eq $.Values.mode "ims" }}
             - name: UE_{{ upper (last (splitList "-" $name)) }}_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.existingSecret | quote }}
                   key: UE_{{ upper (last (splitList "-" $name)) }}_PASSWORD
-              {{- else }}
-              value: "127.0.0.1"
               {{- end }}
             {{- end }}
           readinessProbe:
@@ -81,11 +125,24 @@ spec:
           resources:
             {{- toYaml $.Values.resources | nindent 12 }}
           volumeMounts:
+            {{- if and (eq $index 0) $.Values.service.tls.enabled }}
+            - name: dashboard-tls
+              mountPath: /etc/ue-tls
+              readOnly: true
+            {{- end }}
             - name: config
               mountPath: /etc/ue-lab
               readOnly: true
+      {{- end }}
       {{- end }}
       volumes:
         - name: config
           configMap:
             name: {{ .Release.Name }}-ue-config
+        {{- if and (eq $pod "a") .Values.service.tls.enabled }}
+        - name: dashboard-tls
+          secret:
+            secretName: {{ .Values.service.tls.existingSecret | quote }}
+        {{- end }}
+{{- end }}
+{{- end }}

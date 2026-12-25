@@ -1,0 +1,6 @@
+# Merge with your site and dashboard values. Direct mode needs no SIP Secret.
+ue:
+  count: 4
+  deploymentMode: onePerPod
+conference:
+  maxParticipants: 4

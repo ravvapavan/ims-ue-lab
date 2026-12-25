@@ -4,11 +4,11 @@ The transferable unit is this repository root, with Dockerfile, Compose files, a
 
 ## 1. Receive and verify
 
-Copy the ZIP, chart archive, optional Linux AMD64 image and SHA256SUMS to one directory. With all artifacts present, run the following in that directory. If using only source, compare its individual digest with the manifest. On macOS use `shasum -a 256` in place of `sha256sum`.
+Copy the ZIP, chart archive, optional Linux AMD64 image and SHA256SUMS-0.11.0 to one directory. With all artifacts present, run the following in that directory. If using only source, compare its individual digest with the manifest. On macOS use `shasum -a 256` in place of `sha256sum`.
 
 ```bash
-sha256sum -c SHA256SUMS
-unzip ims-ue-lab-source.zip
+sha256sum -c SHA256SUMS-0.11.0
+unzip ims-ue-lab-0.11.0-source.zip
 cd ims-ue-lab
 docker version
 docker compose version
@@ -28,18 +28,19 @@ An editor or AI account can be different. Open this directory as the project and
 
 ## 2. Choose the execution environment
 
-**Offline Linux AMD64 image.** The accompanying archive contains the prepared source build tagged `ims-ue-lab:latest`. It is separate from the public source ZIP. If your machine uses ARM64, build from source or pull the ARM64 release after publication.
+**Offline Linux AMD64 image.** The accompanying archive contains the prepared source build tagged `ims-ue-lab:0.11.0`. It is separate from the public source ZIP. If your machine uses ARM64, build from source or pull the ARM64 release after publication.
 
 ```bash
-docker load -i ../ims-ue-lab-linux-amd64.tar.gz
-docker image inspect ims-ue-lab:latest --format '{{.Os}}/{{.Architecture}} {{.Id}}'
+docker load -i ../ims-ue-lab-0.11.0-linux-amd64.tar.gz
+export UE_IMAGE=ims-ue-lab:0.11.0
+docker image inspect "$UE_IMAGE" --format '{{.Os}}/{{.Architecture}} {{.Id}}'
 export LAB_PORT=8120
 docker compose -p pair -f compose.yaml -f compose.image.yaml up --no-build -d
 LAB_PORT=8120 python3 smoke.py
 docker compose -p pair -f compose.yaml -f compose.image.yaml down
 ```
 
-The smoke test starts and ends calls. Wait for [the dashboard](http://127.0.0.1:8120/) to load first. To build locally instead, run `docker build -t ims-ue-lab:latest .`. To use a registry image set `UE_IMAGE` to its full name including tag, then run `docker pull "$UE_IMAGE"` first.
+The smoke test starts and ends calls. Wait for [the dashboard](http://127.0.0.1:8120/) to load first. To build locally instead, run `docker build -t ims-ue-lab:0.11.0 .`. To use a registry image set `UE_IMAGE` to its full name including tag, then run `docker pull "$UE_IMAGE"` first.
 
 **External IMS over Compose.** Copy the sample files into a private directory. The P-CSCF must be reachable from the running containers. For NAT, the host must also accept and forward incoming UDP on the advertised ports. A workstation VPN alone does not establish return routing.
 
@@ -67,6 +68,8 @@ The browser shows mounted settings as read-only. After editing the private files
 
 ## 3. Publish your own GitHub repository
 
+**Existing clone on main** — review changes in `git status --short`, stage the intended files including new templates, tests and helpers, then check `git diff --cached` and `git diff --cached --check`. Commit and push when ready. Successful main-branch CI runs publish the image automatically. Use both the updated chart and the updated image. For dashboard exposure follow [the access guide](OPENSHIFT.md#2-select-a-dashboard-access-method). Skip repository creation when origin already exists.
+
 Choose a public name and owner. Review the Apache license and NOTICE, internal sharing policy and third-party components before release. The clean ZIP excludes Git history. Run these steps only for a new repository. If collaborating on an existing one, clone it with your own account instead.
 
 ```bash
@@ -90,7 +93,7 @@ OWNER=$(gh api user --jq .login)
 gh repo create "$OWNER/ims-ue-lab" --public --source=. --remote=origin --push
 ```
 
-The test workflow checks direct and IMS labs plus Helm. After CI passes, run **Actions → Publish UE image and Helm chart → Run workflow** on main. It uses the repository's temporary GitHub token with package write permission. It builds Linux amd64 and arm64 and pushes `ghcr.io/<lowercase-owner>/<lowercase-repo>:latest` and a `sha-<full-commit>` tag. Download the packaged chart from that run. Verify package visibility separately before expecting anonymous pulls. For a restricted cluster, mirror the image into an approved registry. No registry, GitHub or cluster credentials are supplied.
+The **IMS UE integration** workflow tests the direct and IMS labs, live media, browser call controls and Helm. Successful pushes to main automatically call the image workflow. For a manual retry, run **Actions → IMS UE integration → Run workflow** on main. This repeats the tests before publishing. It uses the repository's temporary GitHub token with package write permission. It builds Linux amd64 and arm64 and pushes `ghcr.io/<lowercase-owner>/<lowercase-repo>:latest` and a `sha-<full-commit>` tag. Download the packaged chart from that run. Verify package visibility separately before expecting anonymous pulls. For a restricted cluster, mirror the image into an approved registry. No registry, GitHub or cluster credentials are supplied.
 
 ## 4. Continue development
 
@@ -104,7 +107,7 @@ PYTHONPATH=app python -m unittest discover -s tests
 node tests/audio-worklet.cjs
 bash scripts/check-chart.sh
 # Uses temporary Docker resources, a prebuilt local image and Helm 3
-LAB_PLATFORM=linux/amd64 python tests/pod_lab.py
+LAB_IMAGE=ims-ue-lab:0.11.0 LAB_PLATFORM=linux/amd64 python tests/pod_lab.py
 ```
 
-Phases 1–7 cover two UEs, direct and Digest proxy calls, PCMA, H.264, browser media, staged bootstrap and whiteboard DC, and video upgrade/downgrade. Synthetic tests cover the browser media bridge. Hardware access depends on the browser and permissions. The next milestone is external IMS testing. Record the actual P-CSCF transport and Digest requirements, return path, SDP rewriting, UAG media addresses, feature capabilities and available IMS AS/DCSF/MF interfaces. Redact captures before sharing. A REGISTER success or a local whiteboard download alone does not establish operator DC support.
+Phase 16 adds [browser screen sharing](CONFERENCE.md#share-a-screen). Phase 15 adds [configurable multi-party conferences](CONFERENCE.md). Phase 14 adds [shared conference drawing](CONFERENCE.md#share-a-whiteboard). Phase 13 adds [live conference upgrades and downgrades](CONFERENCE.md). Phase 12 adds [three-party H.264 video](CONFERENCE.md). Phase 11 adds [endpoint-hosted three-party audio conferencing](CONFERENCE.md). Phase 10 adds [two call slots, hold, resume, waiting and swapping](CALL-CONTROLS.md). Phase 9 adds [configurable UE count, number dialing and simultaneous independent calls](PROVISIONING.md). Phase 8 adds [bidirectional DTMF](DTMF.md) and [shared or separate pod IPs](OPENSHIFT.md#choose-the-ue-ip-layout) for the same two accounts. Phases 1–7 cover two UEs, direct and Digest proxy calls, PCMA, H.264, browser media, staged bootstrap and whiteboard DC, and video upgrade/downgrade. Synthetic tests cover the browser media bridge. Hardware access depends on the browser and permissions. The next milestone is external IMS testing. Record the actual P-CSCF transport and Digest requirements, return path, SDP rewriting, UAG media addresses, feature capabilities and available IMS AS/DCSF/MF interfaces. Redact captures before sharing. A REGISTER success or a local whiteboard download alone does not establish operator DC support.

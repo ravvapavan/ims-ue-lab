@@ -108,6 +108,23 @@ def switch_video(src, enable):
     )
 
 
+def tones(a, b, first, second):
+    previous = [api(n)["dtmf"]["received"] for n in (a, b)]
+    for n, digits in [(a, first), (b, second)]:
+        assert api(n)["dtmf"]["payload"] == 101
+        api(n, "dtmf", {"digits": digits, "call_id": call})
+    for _ in range(70):
+        pair = [api(n)["dtmf"] for n in (a, b)]
+        if not any(d["pending"] for d in pair) and [d["received"] for d in pair] == [
+            previous[0] + second,
+            previous[1] + first,
+        ]:
+            print("PASS bidirectional DTMF", flush=True)
+            return
+        time.sleep(0.05)
+    raise AssertionError(pair)
+
+
 for a, b, mode in [
     (1, 2, "whiteboard"),
     (1, 2, "video"),
@@ -128,6 +145,8 @@ for a, b, mode in [
     call = wait(a, state="Connected")["call_id"]
     for i in (1, 2):
         wait(i, state="Connected", bdc="Ready" if initial else "Off")
+    assert all(not api(n)["dtmf"]["received"] for n in (a, b))
+    tones(a, b, "11#", "*0")
     if mode.startswith("video"):
         for i in (a, b):
             for _ in range(50):
@@ -157,6 +176,7 @@ for a, b, mode in [
     else:
         switch_video(b, True)
         switch_video(a, False)
+    tones(a, b, "9", "23")
     step(b, "close", 1)
     step(b, "launch", 2)
     step(a, "disable", 0)

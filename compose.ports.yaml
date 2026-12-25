@@ -5,11 +5,17 @@ services:
     ports:
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5060:5060/udp"
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5062:5062/udp"
+      - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5063:5063/udp"
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5064:5064/udp"
+      - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5065:5065/udp"
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5066:5066/udp"
+      - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5067:5067/udp"
   ue-b:
     ports:
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5070:5070/udp"
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5072:5072/udp"
+      - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5073:5073/udp"
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5074:5074/udp"
+      - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5075:5075/udp"
       - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5076:5076/udp"
+      - "${IMS_HOST_IP:?Set IMS_HOST_IP}:5077:5077/udp"

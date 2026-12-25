@@ -1,4 +1,4 @@
-"""Run rendered container commands in a shared Docker network namespace.
+"""Run rendered container commands in shared or separate Docker network namespaces.
 Requires helm, docker, PyYAML and an already built image. Uses fixture accounts only.
 """
 
@@ -15,20 +15,25 @@ def docker(*args, **opts):
     return subprocess.check_output(["docker", *args], **opts).decode().strip()
 
 
-def test(ims):
+def test(ims, split=False):
     chart = [
         "helm",
         "template",
         "test",
         "charts/ue-lab",
         "--set",
-        "image.repository=local/test",
+        "image.repository=local/test,ue.count=4,conference.maxParticipants=4",
     ]
     if ims:
         chart += ["--set", "mode=ims,existingSecret=fixture,ims.sketch=true"]
-    cfg, deploy = yaml.safe_load_all(subprocess.check_output(chart))
-    containers = deploy["spec"]["template"]["spec"]["containers"]
-    assert len(containers) == 3
+    if split:
+        chart += ["--set", "ue.deploymentMode=onePerPod"]
+    docs = list(yaml.safe_load_all(subprocess.check_output(chart)))
+    cfg = next(d for d in docs if d["kind"] == "ConfigMap")
+    pods = [d for d in docs if d["kind"] == "Deployment"]
+    assert len(pods) == (4 if split else 1)
+    containers = [c for d in pods for c in d["spec"]["template"]["spec"]["containers"]]
+    assert len(containers) == 5
     with ExitStack() as cleanup:
         network = docker("network", "create", name)
         cleanup.callback(docker, "network", "rm", network)
@@ -78,17 +83,41 @@ def test(ims):
                     "UE_A_PASSWORD=a",
                     "-e",
                     "UE_B_PASSWORD=b",
+                    "-e",
+                    "UE_C_PASSWORD=c",
+                    "-e",
+                    "UE_D_PASSWORD=d",
+                    "-e",
+                    "UE_COUNT=4",
                 ],
                 ["python", "proxy.py"],
             )
-        pod = None
+        addresses = {}
+        for d in pods:
+            suffix = (
+                d["metadata"]["name"].removeprefix("test-ue-")
+                if d["metadata"]["name"] != "test-ue"
+                else "a"
+            )
+            alias = "test-peer-" + suffix
+            sandbox = launch(
+                "pod-" + suffix,
+                ["--network", name, "--network-alias", alias],
+                ["sleep", "900"],
+            )
+            address = docker(
+                "inspect",
+                "-f",
+                "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+                sandbox,
+            )
+            for c in d["spec"]["template"]["spec"]["containers"]:
+                addresses[c["name"]] = (sandbox, address)
+        pod = addresses["ue-a"][0]
+        assert (addresses["ue-b"][1] != addresses["ue-a"][1]) == split
         for spec in reversed(containers):
-            args = [
-                "--network",
-                "container:" + pod if pod else name,
-                "-v",
-                vol + ":/etc/ue-lab:ro",
-            ]
+            sandbox, ip = addresses[spec["name"]]
+            args = ["--network", "container:" + sandbox, "-v", vol + ":/etc/ue-lab:ro"]
             for env in spec["env"]:
                 k = env["name"]
                 if "value" in env:
@@ -99,15 +128,7 @@ def test(ims):
                     assert env["valueFrom"]["secretKeyRef"]["key"] == k
                     value = spec["name"][-1]
                 args += ["-e", k + "=" + value]
-            cid = launch(spec["name"], args, spec["command"])
-            if not pod:
-                pod = cid
-                ip = docker(
-                    "inspect",
-                    "-f",
-                    "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-                    pod,
-                )
+            launch(spec["name"], args, spec["command"])
         check = """import json,time,urllib.request as u,urllib.error,os
 os.environ["LAB_PORT"]="8080"
 url="http://127.0.0.1:8080"
@@ -116,7 +137,7 @@ for _ in range(65):
         with u.urlopen(url+"/settings",timeout=2) as r:
             assert r.headers["X-UE-Managed"]=="true"
             assert b"password" not in r.read()
-        for n in (1,2):
+        for n in range(1,5):
             s=json.load(u.urlopen(url+"/api/1000"+str(n)+"/status"))
             if s["network"]["mode"]=="ims":assert s["network"]["registration"]=="Registered"
         break
@@ -127,7 +148,21 @@ except urllib.error.HTTPError as e:assert e.code==403
 else:raise AssertionError("Managed config should reject writes")
 """
         try:
-            script = check + Path("tests/midcall.py").read_text()
+            script = (
+                check
+                + (
+                    'os.environ["TEST_BLOCK_GUEST_VIDEO"]="1"\n'
+                    if not ims and not split
+                    else ""
+                )
+                + Path("tests/conference_media.py").read_text()
+                + "\n"
+                + Path("tests/multiparty.py").read_text()
+                + "\n"
+                + Path("tests/multi.py").read_text()
+                + "\n"
+                + Path("tests/midcall.py").read_text()
+            )
             subprocess.run(
                 ["docker", "exec", "-i", pod, "python", "-u", "-"],
                 input=script.encode(),
@@ -137,9 +172,14 @@ else:raise AssertionError("Managed config should reject writes")
             for spec in containers:
                 print(docker("logs", "--tail", "12", name + spec["name"]))
             raise
-        print("PASS shared pod", "ims" if ims else "direct")
+        print(
+            "PASS split pods" if split else "PASS shared pod",
+            "ims" if ims else "direct",
+        )
 
 
 if __name__ == "__main__":
     test(False)
     test(True)
+    test(False, True)
+    test(True, True)

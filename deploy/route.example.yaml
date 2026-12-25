@@ -1,0 +1,10 @@
+# OpenShift assigns the hostname and supplies the edge certificate.
+route:
+  enabled: true
+  host: ""
+  tls:
+    enabled: true
+dashboard:
+  auth:
+    enabled: true
+    existingSecret: ue-dashboard
