@@ -1,5 +1,7 @@
 # Helm deployment on OpenShift
 
+[Deploy two IMS UEs with HTTP NodePort and no dashboard login](OCP-NODEPORT.md). SIP Digest still requires a Secret.
+
 Use Helm 3, oc and an authorized project. Run from the repository root. For an archive-only install, substitute the path to `ue-lab-0.11.0.tgz` for `charts/ue-lab` and use a copy of [the site values example](../deploy/ims.example.yaml). By default the lab runs as a single replica with three containers sharing one IPv4 network namespace. Each UE has a separate SIP registration, RTP sockets and local control port. The MF implements the existing lab bootstrap API.
 
 ```text
@@ -90,7 +92,7 @@ printf '%s\n' '{}' > private/access.yaml
 
 Choose one of the following setups before installing. To revert to private access replace private/access.yaml with an empty YAML mapping and run the same Helm command. The browser address may change.
 
-### Option A — NodePort without any Secrets
+### Option A — NodePort without dashboard Secrets
 
 ```bash
 cp deploy/nodeport.example.yaml private/access.yaml

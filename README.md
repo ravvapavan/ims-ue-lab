@@ -1,5 +1,7 @@
 # IMS UE Lab
 
+[Deploy two IMS UEs with HTTP NodePort and no dashboard login](docs/OCP-NODEPORT.md). SIP Digest still requires a Secret.
+
 Configurable Python SIP endpoints for testing calls, H.264 video and IMS Data Channel experiments without a 5G core. Start with the browser dashboard, inspect SIP/SDP traces and change media during a call. The lab supports direct peers, a local Digest proxy and a configurable IPv4 UDP P-CSCF. A local mock media function supplies bootstrap associations. Operator IMS interoperability is unverified.
 
 **Moving to another workstation?** Start with the [handoff and publication guide](docs/HANDOFF.md). For OpenShift, follow the [Helm runbook](docs/OPENSHIFT.md). Run commands from the repository root. Do not commit site settings, login credentials, captures or exported images.

@@ -1,0 +1,17 @@
+# Isolated lab only. Use a port allowed by your cluster or 0 for automatic allocation.
+service:
+  enabled: true
+  type: NodePort
+  port: 8080
+  nodePort: 30080
+  tls:
+    enabled: false
+    existingSecret: ""
+route:
+  enabled: false
+  tls:
+    enabled: false
+dashboard:
+  auth:
+    enabled: false
+    existingSecret: ""

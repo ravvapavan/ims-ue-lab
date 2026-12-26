@@ -1,0 +1,44 @@
+# Copy to private/ before entering real site details. Passwords belong in ue-sip.
+image:
+  repository: ghcr.io/ravvapavan/ims-ue-lab
+  tag: latest
+  pullPolicy: Always
+
+ue:
+  count: 2
+  deploymentMode: onePerPod
+rolloutRevision: "1"
+mode: ims
+existingSecret: ue-sip
+ims:
+  domain: ims.example.org
+  pcscf_ip: 192.0.2.10
+  pcscf_port: 5060
+  transport: UDP
+  authentication: digest
+  auto_register: true
+  registration_expiry: 3600
+  realm: ""
+  outbound_route: ""
+  sketch: false
+  dc_url: ""
+  dc_sha256: ""
+accounts:
+  a:
+    subscriber: "10001"
+    auth_username: "10001"
+    local_ip: ""
+    advertised_ip: ""
+    sip_port: 5060
+    audio_port: 5062
+    adc_port: 5064
+    video_port: 5066
+  b:
+    subscriber: "10002"
+    auth_username: "10002"
+    local_ip: ""
+    advertised_ip: ""
+    sip_port: 5070
+    audio_port: 5072
+    adc_port: 5074
+    video_port: 5076
