@@ -7,6 +7,7 @@ import video, live, dashboard, dtmf, shared_board, screen
 from channels import Channels, level
 from ims import endpoint
 import settings
+import trace_log
 from lines import Lines, media_port
 from ims import config
 from aiohttp import web, ClientSession
@@ -112,14 +113,13 @@ class UE(Channels):
         self.tx = self.rx = self.sent = self.received = 0
         self.lock = asyncio.Lock()
 
-    def note(self, msg):
-        msg = re.sub(r"\r\n[ \t]+", " ", msg)
-        msg = re.sub(
-            r"(?im)^((?:proxy-)?authorization|www-authenticate|proxy-authenticate|authentication-info):[^\n]*",
-            r"\1: [redacted]",
-            msg,
-        )
+    def note(self, msg, peer=None):
+        msg = trace_log.redact(msg)
         self.log.appendleft(time.strftime("%H:%M:%S ") + msg)
+        if self.ims and msg.startswith(("TX ", "RX ")):
+            peer = self.ims.proxy
+        local_addr = (self.ip, self.ims.ports[0] if self.ims else base) if peer else None
+        trace_log.emit(side, self.slot, "ims" if self.ims else "direct", msg, local_addr, peer)
 
     async def wire(self, offset, role=None):
         if self.ims:
@@ -148,6 +148,8 @@ class UE(Channels):
             self.sig = await self.wire(0)
             self.lines = Lines(self, [self] + [UE() for _ in range(capacity - 2)], side)
             self.listener = asyncio.create_task(self.listen())
+            self.note(f"IMS SIP ready local={self.ip}:{self.ims.ports[0]} "
+                      f"proxy={self.ims.proxy[0]}:{self.ims.proxy[1]}")
             if self.ims.cfg["auto_register"]:
                 self.ims.register()
             return
@@ -231,7 +233,7 @@ class UE(Channels):
             [start, *(f"{k}: {v}" for k, v in fields.items()), "", body]
         )
         self.sig.socket.sendto(packet.encode(), address or (self.dest, self.remote))
-        self.note("TX  " + packet)
+        self.note("TX  " + packet, address or (self.dest, self.remote))
 
     async def listen(self):
         while True:
@@ -270,7 +272,7 @@ class UE(Channels):
             self.select_direct(index, address)
         elif self.state == "Idle" or address != (self.dest, self.remote):
             return
-        self.note("RX  " + packet)
+        self.note("RX  " + packet, address)
         if await self.midcall(line, h, body):
             return
         if line.startswith("INVITE ") and self.state == "Idle":

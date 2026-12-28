@@ -93,3 +93,25 @@ If the dashboard times out, check worker reachability, firewall and the assigned
 End calls before replacing pods. Edit the private values and repeat the Helm upgrade command in step 4. For password rotation, repeat step 3 and increment rolloutRevision in the private IMS file before upgrading. The same revision change forces a fresh pull of latest. No image rebuild is needed for configuration changes.
 
 To remove the release, run `helm uninstall "$RELEASE" -n "$NS"`. The separately managed SIP Secret remains in the namespace.
+
+## SIP and SDP logs for a shared pod
+
+Use the actual Helm release name from `helm list -n ims-ue-lab`. These examples use ims-ue-lab for both the namespace and release. For release lab, set RELEASE=lab.
+
+To retrieve the most recent 60 events per focused UE call on the HTTP dashboard, run this before restarting pods. This also works on image 654030a. The helper needs oc exec permission and writes a private file on the machine running oc.
+
+```bash
+export NS=ims-ue-lab RELEASE=ims-ue-lab
+bash scripts/export-ue-logs.sh "$NS" "$RELEASE"
+```
+
+For continuous logging, build and deploy the updated image and chart with your existing site values. The old image does not implement console tracing. The new chart sets ueTrace to true by default. To disable it set ueTrace to false and upgrade the release. In Compose use UE_TRACE=false on each UE.
+
+```bash
+umask 077
+oc -n "$NS" logs -f "deployment/$RELEASE-ue" --all-containers=true --prefix=true --timestamps=true --tail=-1 | tee "ue-trace-$(date +%Y%m%d-%H%M%S).log"
+```
+
+Use -c ue-a or -c ue-b instead of --all-containers=true for a single UE. Stop with Ctrl+C. Reconnect after a rollout. For a previous container on the same pod use oc logs with -p and the individual container name.
+
+TX and RX show application UDP endpoints before any external NAT. Check the REGISTER and INVITE destinations against the P-CSCF. SIP headers, SDP, bootstrap events and call errors are included. This is an application trace, not a packet capture. Authentication headers are masked. Treat traces as sensitive because subscriber identities, IPs and call metadata remain visible. Restrict access to cluster logs and keep exports out of Git.

@@ -5,6 +5,7 @@ image:
   pullPolicy: Always
 imagePullSecrets: []
 mode: direct
+ueTrace: true  # SIP/SDP and UE events to container stdout
 conference:
   maxParticipants: 3  # 3–8 including host, independent of ue.count
 ue:

@@ -95,6 +95,8 @@ spec:
             - name: IMS_CONFIG_DIR
               value: /etc/ue-lab
             {{- if $isUE }}
+            - name: UE_TRACE
+              value: {{ $.Values.ueTrace | quote }}
             - name: SIDE
               value: {{ $index | quote }}
             {{- if $split }}

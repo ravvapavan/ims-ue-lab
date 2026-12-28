@@ -75,6 +75,7 @@
         }
       }
     },
+    "ueTrace": { "type": "boolean" },
     "mode": {
       "type": "string",
       "enum": [

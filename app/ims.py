@@ -226,6 +226,7 @@ class IMS:
                 self.fail("REGISTER timeout")
                 return
             self.ue.sig.socket.sendto(packet)
+            self.ue.note("TX  " + packet.decode())
             self.timer = asyncio.get_running_loop().call_later(
                 min(2**n, 4), retry, n + 1
             )
