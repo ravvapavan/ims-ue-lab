@@ -4,6 +4,18 @@ The transferable unit is this repository root, with Dockerfile, Compose files, a
 
 ## 1. Receive and verify
 
+For a current deployment, clone the repository and select the source commit matching the image verification summary. Use the [verified GHCR transfer instructions](OCP-NODEPORT.md#2-select-a-verified-image) and [OCP installation or upgrade steps](OCP-NODEPORT.md#3-prepare-the-helm-values). Keep the target registry, image tag and release name in your private site records. The chart version alone cannot identify the image build.
+
+```bash
+git clone https://github.com/ravvapavan/ims-ue-lab.git
+cd ims-ue-lab
+git rev-parse HEAD
+```
+
+### Legacy 0.11.0 archive handoff
+
+Use the archive steps below only for an existing offline bundle. Earlier archives may lack console tracing, discovery fallback and revision labels. Avoid overwriting a verified registry tag with an older archive.
+
 Copy the ZIP, chart archive, optional Linux AMD64 image and SHA256SUMS-0.11.0 to one directory. With all artifacts present, run the following in that directory. If using only source, compare its individual digest with the manifest. On macOS use `shasum -a 256` in place of `sha256sum`.
 
 ```bash
@@ -93,7 +105,7 @@ OWNER=$(gh api user --jq .login)
 gh repo create "$OWNER/ims-ue-lab" --public --source=. --remote=origin --push
 ```
 
-The **IMS UE integration** workflow tests the direct and IMS labs, live media, browser call controls and Helm. Successful pushes to main automatically call the image workflow. For a manual retry, run **Actions → IMS UE integration → Run workflow** on main. This repeats the tests before publishing. It uses the repository's temporary GitHub token with package write permission. It builds Linux amd64 and arm64 and pushes `ghcr.io/<lowercase-owner>/<lowercase-repo>:latest` and a `sha-<full-commit>` tag. Download the packaged chart from that run. Verify package visibility separately before expecting anonymous pulls. For a restricted cluster, mirror the image into an approved registry. No registry, GitHub or cluster credentials are supplied.
+The **IMS UE integration** workflow tests the direct and IMS labs, live media, browser call controls and Helm. Successful pushes to main automatically call the image workflow. For a manual retry, run **Actions → IMS UE integration → Run workflow** on main. This repeats the tests before publishing. It uses the repository's temporary GitHub token with package write permission. It publishes a commit tag for Linux AMD64 and ARM64. Both platform images must pass runtime verification, and main must still point to the tested commit before promotion. Check the [post-publish digest comparison](../README.md#verify-a-published-image) before copying an image. Download the packaged chart from that run. Verify package visibility separately before expecting anonymous pulls. For a restricted cluster, mirror the image into an approved registry. No registry, GitHub or cluster credentials are supplied.
 
 ## 4. Continue development
 

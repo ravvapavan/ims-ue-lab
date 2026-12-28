@@ -1,6 +1,6 @@
 # Helm deployment on OpenShift
 
-[Deploy two IMS UEs with HTTP NodePort and no dashboard login](OCP-NODEPORT.md). SIP Digest still requires a Secret.
+[Deploy or upgrade two IMS UEs in one pod on HTTP NodePort 30180](OCP-NODEPORT.md). SIP Digest still requires a Secret.
 
 Use Helm 3, oc and an authorized project. Run from the repository root. For an archive-only install, substitute the path to `ue-lab-0.11.0.tgz` for `charts/ue-lab` and use a copy of [the site values example](../deploy/ims.example.yaml). By default the lab runs as a single replica with three containers sharing one IPv4 network namespace. Each UE has a separate SIP registration, RTP sockets and local control port. The MF implements the existing lab bootstrap API.
 
@@ -39,31 +39,28 @@ Verify using `oc -n "$NS" get pods -l app.kubernetes.io/instance="$RELEASE" -o w
 
 ## 1. Choose an image the cluster can pull
 
-Use a private registry, the approved project registry or the published GitHub package. For the supplied AMD64 image on x86-64 workers, load it on a connected workstation and push a copy to a registry you control. Substitute your own registry and project. Do not put a URL scheme or tag inside REPO.
+For the shared pod on TCP 30180, follow the [dedicated runbook](OCP-NODEPORT.md) from start to finish. The general examples below use a separate release named `pair` and a sample NodePort of 30080. For an existing lab, use its actual release name, namespace and allocated port.
+
+Use the chart and image from the same tested run. See [release verification and mirroring](OCP-NODEPORT.md#2-select-a-verified-image) for restricted registries. Set REPO without a scheme or tag. Replace TAG with the chosen release tag if using another build.
 
 ```bash
-export NS=your-project
-export REPO=registry.example.org/your-project/ims-ue-lab
-export RELEASE=pair
+export NS=your-project RELEASE=pair
+export REPO=ghcr.io/ravvapavan/ims-ue-lab
+export TAG=sha-9b87f174dcfcb8db76e1545ea2ad4080ed2ea233
 oc login
 oc whoami
 oc project "$NS"
 oc auth can-i create deployments.apps -n "$NS"
 oc auth can-i create secrets -n "$NS"
-oc auth can-i create pods/portforward -n "$NS"
-docker load -i ../ims-ue-lab-0.11.0-linux-amd64.tar.gz
-docker login registry.example.org
-docker tag ims-ue-lab:0.11.0 "$REPO:latest"
-docker push "$REPO:latest"
 ```
 
-If using an already published multi-architecture image, set REPO to that repository and skip loading and pushing. For a private registry supply an existing namespace pull secret through `imagePullSecrets: [{name: registry-pull}]` in your private values. It is separate from the SIP password Secret. A local Docker login does not authenticate cluster workers. Confirm the registry, CA trust, image architecture and pull permissions with the cluster operator.
+For a private registry supply an existing namespace pull secret through `imagePullSecrets: [{name: registry-pull}]` in your private values. It is separate from the SIP password Secret. A local Docker login does not authenticate cluster workers. Confirm the registry, CA trust, image architecture and pull permissions with the cluster operator.
 
 ## 2. Select a dashboard access method
 
 For [screen sharing](CONFERENCE.md#share-a-screen) use a trusted HTTPS dashboard or localhost. Allow WebSocket upgrades under `/media/`. The default Service and Route paths need no extra screen port. The dashboard login applies to all panels and ongoing shares. Budget additional bandwidth for one JPEG feed per active conference per viewing dashboard.
 
-Use the **0.11.0 image or newer** with this chart. Use at least three UEs for [audio or video conferences](CONFERENCE.md). The host mixes one stream per guest in its own pod. Set `conference.maxParticipants` to 3–8 including the host. Review the [extra UDP ports and CPU requirements](CONFERENCE.md#ports-and-resources) before increasing capacity. Publishing a chart alone does not update your image. Load the supplied 0.11.0 archive or wait for the automated GHCR release after pushing to main. Verify the tag or commit before exposing a dashboard.
+Use at least three UEs for [audio or video conferences](CONFERENCE.md). The host mixes one stream per guest in its own pod. Set `conference.maxParticipants` to 3–8 including the host. Review the [extra UDP ports and CPU requirements](CONFERENCE.md#ports-and-resources) before increasing capacity. Publishing a chart alone does not update your image. Verify the tag or commit before exposing a dashboard.
 
 No Service, Route, TLS or dashboard login is enabled by default. To expose the dashboard choose one of these profiles. The only public target is UE-A on TCP 8080. Its backend proxies all other panels. Neither the MF nor SIP/RTP is exposed through this Service.
 
@@ -175,7 +172,7 @@ With auth disabled, no login Secret is referenced. With auth enabled Helm requir
 
 ```bash
 helm upgrade --install "$RELEASE" charts/ue-lab -n "$NS" \
-  --set-string image.repository="$REPO" -f private/direct.yaml -f private/access.yaml \
+  --set-string image.repository="$REPO" --set-string image.tag="$TAG" -f private/direct.yaml -f private/access.yaml \
   --wait --timeout 5m
 oc -n "$NS" get pods -l app.kubernetes.io/instance="$RELEASE"
 ```
@@ -229,9 +226,9 @@ See [all chart defaults](../charts/ue-lab/values.yaml). Direct mode uses fixed l
 ```bash
 deploy_pair() {
   helm upgrade --install "$RELEASE" charts/ue-lab -n "$NS" \
-    --set-string image.repository="$REPO" -f private/ims.yaml -f private/access.yaml --wait --timeout 5m
+    --set-string image.repository="$REPO" --set-string image.tag="$TAG" -f private/ims.yaml -f private/access.yaml --wait --timeout 5m
 }
-helm lint charts/ue-lab --strict --set-string image.repository="$REPO" -f private/ims.yaml -f private/access.yaml
+helm lint charts/ue-lab --strict --set-string image.repository="$REPO" --set-string image.tag="$TAG" -f private/ims.yaml -f private/access.yaml
 deploy_pair
 oc -n "$NS" rollout status "deployment/$RELEASE-ue"
 # Reopen the selected dashboard URL. Restart port-forward only for private mode.
@@ -256,6 +253,8 @@ Helm rollback does not restore external Secret contents or an overwritten latest
 
 ## 5. Troubleshoot by layer
 
+For a blank dashboard, compare [localhost, pod IP and NodePort](OCP-NODEPORT.md#5-verify-the-running-application) before changing any bindings. Set `ueTrace: true` for immediate UE console traces. See [log capture](OCP-NODEPORT.md#6-capture-sip-and-sdp). In split mode UE-B logs come from `deployment/$RELEASE-ue-b` with `-c ue-b`.
+
 | Symptom | Check |
 |---|---|
 | ImagePullBackOff | Image path, architecture, pull secret and registry access |
@@ -267,4 +266,4 @@ Helm rollback does not restore external Secret contents or an overwritten latest
 | No DC button | Check both registrations, Feature-Caps and sketch setting. The lab MF does not replace an operator DCSF |
 | Lost dashboard | Check Service endpoints, Route admission and the node firewall. For private access, restart port-forward after each rollout |
 
-Use `oc -n "$NS" logs "deployment/$RELEASE-ue" -c ue-a --tail=80` and repeat for ue-b and mf. The dashboard supplies the SIP trace. Avoid publishing raw logs or screenshots. Validate basic REGISTER and an audio call before testing video, DC and re-INVITE. External IMS requires UDP SIP Digest and compatible media. IMS AKA, IPsec and operator-controlled bootstrap allocation are outside this lab.
+Use `oc -n "$NS" logs "deployment/$RELEASE-ue" -c ue-a --tail=80` and select the deployment containing the desired container. The dashboard supplies the SIP trace. Avoid publishing raw logs or screenshots. Validate basic REGISTER and an audio call before testing video, DC and re-INVITE. External IMS requires UDP SIP Digest and compatible media. IMS AKA, IPsec and operator-controlled bootstrap allocation are outside this lab.

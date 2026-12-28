@@ -1,6 +1,6 @@
 # IMS UE Lab
 
-[Deploy two IMS UEs with HTTP NodePort and no dashboard login](docs/OCP-NODEPORT.md). SIP Digest still requires a Secret.
+[Deploy or upgrade two IMS UEs in one pod on HTTP NodePort 30180](docs/OCP-NODEPORT.md). SIP Digest still requires a Secret.
 
 Configurable Python SIP endpoints for testing calls, H.264 video and IMS Data Channel experiments without a 5G core. Start with the browser dashboard, inspect SIP/SDP traces and change media during a call. The lab supports direct peers, a local Digest proxy and a configurable IPv4 UDP P-CSCF. A local mock media function supplies bootstrap associations. Operator IMS interoperability is unverified.
 
@@ -109,6 +109,8 @@ The [reusable release workflow](.github/workflows/image.yml) uses the built-in G
 
 ### Verify a published image
 
+For an end-to-end example, use the [verified release and Artifactory transfer procedure](docs/OCP-NODEPORT.md#2-select-a-verified-image). After deployment, check [the running image and dashboard APIs](docs/OCP-NODEPORT.md#5-verify-the-running-application) and [capture SIP and SDP](docs/OCP-NODEPORT.md#6-capture-sip-and-sdp).
+
 Open the Actions run for the intended commit and read **Image verification** in the job summary. For both Linux AMD64 and ARM64 the workflow starts the published platform image by digest, checks the OCI revision against the tested Git SHA, compares `trace_log.py`, `lab.py` and `index.html` with the checkout, imports the logger, and requests `/ues` on the container IP. The test sets `BIND=127.0.0.1` and `DASHBOARD_BIND=0.0.0.0` and expects two internal UE IDs. External IMS and OCP connectivity still need site testing.
 
 A failed platform check blocks promotion. A newer main commit skips promotion. After promotion, each GHCR tag must resolve to the build index digest within five checks spaced five seconds apart. A persistent mismatch fails the release. A failed post-publish check does not roll back a tag. Tags can change later, so pin the verified index digest for transfers.
@@ -122,7 +124,7 @@ docker buildx imagetools inspect "$IMAGE:sha-$SHA"
 docker buildx imagetools inspect "$IMAGE:latest"
 ```
 
-For a deployment, set `DIGEST` to the verified sha256 value in the summary and pull `docker pull "$IMAGE@$DIGEST"`. Check the running platform revision with `docker image inspect "$IMAGE@$DIGEST" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`. Platform digests and mirrored registry digests can differ from the GHCR index. In OCP verify the packaged logger with `oc -n ims-ue-lab exec deployment/ims-ue-lab-ue -c ue-a -- python -c 'import trace_log; print(trace_log.__file__)'`. Adjust the deployment name to your release.
+For a deployment, set `DIGEST` to the verified sha256 value in the summary and run `docker pull "$IMAGE@$DIGEST"`. Check the local image revision with `docker image inspect "$IMAGE@$DIGEST" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`. Platform digests and mirrored registry digests can differ from the GHCR index. In OCP verify the packaged logger with `oc -n ims-ue-lab exec deployment/ims-ue-lab-ue -c ue-a -- python -c 'import trace_log; print(trace_log.__file__)'`. Adjust the deployment name to your release.
 
 If GHCR denies the push, check Actions permissions and whether the existing package grants the repository write access. Public repository and package visibility are independent. Publishing does not restart an OpenShift deployment. See the [rollout instructions](docs/OPENSHIFT.md#4-change-settings-rotate-credentials-and-recover).
 
