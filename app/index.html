@@ -425,11 +425,40 @@ function panel(id,name,ink){
   const trace=s.log.join('\n\n');if(q('pre').textContent!==trace)q('pre').textContent=trace
  }
 }
-let ids=[],panels=[]
+let ids=[],panels=[],discoveryWarning=''
+async function readDirectory(path){
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),4000)
+ try{
+   const res=await fetch(path,{cache:'no-store',signal:controller.signal})
+   if(!res.ok)throw Error('HTTP '+res.status)
+   return await res.json()
+ }catch(e){throw Error(path+' · '+e.message)}
+ finally{clearTimeout(timer)}
+}
+async function discover(){
+ try{
+   const list=await readDirectory('/ues')
+   if(!Array.isArray(list)||list.length<2||list.length>26||
+      !list.every((id,i)=>id===String(10001+i)))throw Error('/ues · invalid UE list')
+   discoveryWarning=''
+   return list
+ }catch(e){
+   // Settings keys a..z map to internal API IDs, independent of IMS numbers.
+   try{
+     const profile=await readDirectory('/settings')
+     const keys=Object.keys(profile).filter(k=>/^[a-z]$/.test(k)).sort()
+     if(keys.length<2||!keys.every((k,i)=>k===String.fromCharCode(97+i)&&profile[k]?.subscriber!=null))
+       throw Error('/settings · missing UE accounts')
+     discoveryWarning=e.message+' · Showing UEs from /settings'
+     return keys.map((_,i)=>String(10001+i))
+   }catch(other){throw Error(e.message+' · '+other.message+' · Retrying…')}
+ }
+}
 async function poll(){
  try{
    if(!ids.length){
-     ids=await (await fetch('/ues',{cache:'no-store'})).json()
+     ids=await discover()
      document.querySelector('h1').textContent='IMS UE simulator · '+ids.length
      panels=ids.map((id,i)=>panel(id,String.fromCharCode(65+i),['#006f67','#4252bc','#8c4b20','#7550a3'][i%4]))
    }
@@ -442,7 +471,7 @@ async function poll(){
      if(el.inert){offline.push(ids[i]);el.querySelector('strong').textContent='Unavailable';return}
      return panels[i](r.value,online)
    }))
-   errorBox.textContent=offline.length?'Unavailable panels · '+offline.join(', '):''
+   errorBox.textContent=[discoveryWarning,offline.length?'Unavailable panels · '+offline.join(', '):''].filter(Boolean).join(' · ')
  }catch(e){show(e)}finally{setTimeout(poll,300)}
 }
 document.querySelector('#reset').onclick=()=>Promise.all(ids.map(i=>api(i,'reset',{}))).catch(show)

@@ -60,6 +60,7 @@ jobs:
           for id in 10001 10002 10003 10004; do
             curl -fsS --retry 10 --retry-all-errors --retry-delay 2 "${LAB_URL}api/$id/status" | grep -q Registered
           done
+          python3 tests/discovery_ui.py
           python3 tests/screen_ui.py
           python3 tests/conference_ui.py
           python3 tests/lines_ui.py
