@@ -105,7 +105,24 @@ Managed profiles show read-only network settings in the browser. Media and call 
 
 Push to `main` to start [IMS UE integration](.github/workflows/test.yml). The direct Compose, IMS proxy, browser and chart jobs must all pass. The browser job rotates conference hosts and the chart job verifies multi-party audio mixing, H.264 composition and Data Channel drawing. The two Compose jobs include synthetic live media tests. Pull requests and other branches only run tests. No workstation release script is required.
 
-The [reusable release workflow](.github/workflows/image.yml) uses the built-in GitHub token with package write access to publish Linux AMD64 and ARM64 as `ghcr.io/<owner>/<repo>:sha-<full-commit>`. It promotes that digest to `latest` only if the tested commit is still the head of main. The run also provides the Helm chart artifact. If tests fail, publishing is skipped. For a manual retry use `gh workflow run test.yml --ref main`, which runs the same test gate.
+The [reusable release workflow](.github/workflows/image.yml) uses the built-in GitHub token with package write access to publish Linux AMD64 and ARM64 as `ghcr.io/<owner>/<repo>:sha-<full-commit>`. It runs [release checks](scripts/verify-release.sh) before promoting the digest to `latest` if the tested commit is still the head of main. The run also provides the Helm chart artifact. If tests fail, publishing is skipped. For a manual retry use `gh workflow run test.yml --ref main`, which runs the same test gate.
+
+### Verify a published image
+
+Open the Actions run for the intended commit and read **Image verification** in the job summary. For both Linux AMD64 and ARM64 the workflow starts the published platform image by digest, checks the OCI revision against the tested Git SHA, compares `trace_log.py`, `lab.py` and `index.html` with the checkout, imports the logger, and requests `/ues` on the container IP. The test sets `BIND=127.0.0.1` and `DASHBOARD_BIND=0.0.0.0` and expects two internal UE IDs. External IMS and OCP connectivity still need site testing.
+
+A failed platform check blocks promotion. A newer main commit skips promotion. After promotion, each GHCR tag must resolve to the build index digest within five checks spaced five seconds apart. A persistent mismatch fails the release. A failed post-publish check does not roll back a tag. Tags can change later, so pin the verified index digest for transfers.
+
+From the repository root, check the current remote main and compare both top-level Digest lines with the Actions summary before copying to Artifactory.
+
+```bash
+IMAGE=ghcr.io/ravvapavan/ims-ue-lab
+SHA=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+docker buildx imagetools inspect "$IMAGE:sha-$SHA"
+docker buildx imagetools inspect "$IMAGE:latest"
+```
+
+For a deployment, set `DIGEST` to the verified sha256 value in the summary and pull `docker pull "$IMAGE@$DIGEST"`. Check the running platform revision with `docker image inspect "$IMAGE@$DIGEST" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`. Platform digests and mirrored registry digests can differ from the GHCR index. In OCP verify the packaged logger with `oc -n ims-ue-lab exec deployment/ims-ue-lab-ue -c ue-a -- python -c 'import trace_log; print(trace_log.__file__)'`. Adjust the deployment name to your release.
 
 If GHCR denies the push, check Actions permissions and whether the existing package grants the repository write access. Public repository and package visibility are independent. Publishing does not restart an OpenShift deployment. See the [rollout instructions](docs/OPENSHIFT.md#4-change-settings-rotate-credentials-and-recover).
 

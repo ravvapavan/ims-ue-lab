@@ -39,19 +39,16 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-      - name: Promote the tested digest only if it is still the head of main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Verify both images, promote current main and verify GHCR tags
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          set -euo pipefail
-          head_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
-          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
-            echo "Newer commit on main. Leaving latest unchanged." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
-          echo "Published $IMAGE:latest from $GITHUB_SHA ($DIGEST)" >> "$GITHUB_STEP_SUMMARY"
+        run: bash scripts/verify-release.sh
+      - name: Report release verification failure
+        if: failure()
+        run: echo "Release failed. Check the failing step before deploying latest." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: ue-lab-helm
