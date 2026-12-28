@@ -12,20 +12,6 @@ cd ims-ue-lab
 git rev-parse HEAD
 ```
 
-### Legacy 0.11.0 archive handoff
-
-Use the archive steps below only for an existing offline bundle. Earlier archives may lack console tracing, discovery fallback and revision labels. Avoid overwriting a verified registry tag with an older archive.
-
-Copy the ZIP, chart archive, optional Linux AMD64 image and SHA256SUMS-0.11.0 to one directory. With all artifacts present, run the following in that directory. If using only source, compare its individual digest with the manifest. On macOS use `shasum -a 256` in place of `sha256sum`.
-
-```bash
-sha256sum -c SHA256SUMS-0.11.0
-unzip ims-ue-lab-0.11.0-source.zip
-cd ims-ue-lab
-docker version
-docker compose version
-```
-
 The source also works after a normal Git clone. Use Python 3.12 for native tests. Docker Engine with Compose v2 is the tested local runtime. On a RHEL workstation with Podman only, use the OpenShift path or build and push the Dockerfile with Podman. The access required depends on where traffic originates.
 
 | Identity | Where to sign in | Purpose |
@@ -40,19 +26,18 @@ An editor or AI account can be different. Open this directory as the project and
 
 ## 2. Choose the execution environment
 
-**Offline Linux AMD64 image.** The accompanying archive contains the prepared source build tagged `ims-ue-lab:0.11.0`. It is separate from the public source ZIP. If your machine uses ARM64, build from source or pull the ARM64 release after publication.
+Choose the path that matches your machine.
+
+- **Local source build.** Start with the [Compose quick start](LOCAL.md#quick-start). Native Python instructions are for macOS and Linux.
+- **OpenShift.** Use the [shared-pod NodePort guide](OCP-NODEPORT.md) or [other Helm layouts](OPENSHIFT.md).
+- **Compose with a published image.** Pick the full commit from a successful [release verification](../README.md#verify-a-published-image). This example uses the verified reference release. Keep UE_IMAGE exported for the external IMS commands below.
+- **Existing offline bundle.** Follow the [legacy archive appendix](#legacy-0110-archive-handoff).
 
 ```bash
-docker load -i ../ims-ue-lab-0.11.0-linux-amd64.tar.gz
-export UE_IMAGE=ims-ue-lab:0.11.0
-docker image inspect "$UE_IMAGE" --format '{{.Os}}/{{.Architecture}} {{.Id}}'
-export LAB_PORT=8120
-docker compose -p pair -f compose.yaml -f compose.image.yaml up --no-build -d
-LAB_PORT=8120 python3 smoke.py
-docker compose -p pair -f compose.yaml -f compose.image.yaml down
+export UE_IMAGE=ghcr.io/ravvapavan/ims-ue-lab:sha-9b87f174dcfcb8db76e1545ea2ad4080ed2ea233
+docker pull "$UE_IMAGE"
+docker image inspect "$UE_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 ```
-
-The smoke test starts and ends calls. Wait for [the dashboard](http://127.0.0.1:8120/) to load first. To build locally instead, run `docker build -t ims-ue-lab:0.11.0 .`. To use a registry image set `UE_IMAGE` to its full name including tag, then run `docker pull "$UE_IMAGE"` first.
 
 **External IMS over Compose.** Copy the sample files into a private directory. The P-CSCF must be reachable from the running containers. For NAT, the host must also accept and forward incoming UDP on the advertised ports. A workstation VPN alone does not establish return routing.
 
@@ -119,7 +104,35 @@ PYTHONPATH=app python -m unittest discover -s tests
 node tests/audio-worklet.cjs
 bash scripts/check-chart.sh
 # Uses temporary Docker resources, a prebuilt local image and Helm 3
-LAB_IMAGE=ims-ue-lab:0.11.0 LAB_PLATFORM=linux/amd64 python tests/pod_lab.py
+LAB_IMAGE="${UE_IMAGE:?Set UE_IMAGE in section 2}" LAB_PLATFORM=linux/amd64 python tests/pod_lab.py
 ```
 
 Phase 16 adds [browser screen sharing](CONFERENCE.md#share-a-screen). Phase 15 adds [configurable multi-party conferences](CONFERENCE.md). Phase 14 adds [shared conference drawing](CONFERENCE.md#share-a-whiteboard). Phase 13 adds [live conference upgrades and downgrades](CONFERENCE.md). Phase 12 adds [three-party H.264 video](CONFERENCE.md). Phase 11 adds [endpoint-hosted three-party audio conferencing](CONFERENCE.md). Phase 10 adds [two call slots, hold, resume, waiting and swapping](CALL-CONTROLS.md). Phase 9 adds [configurable UE count, number dialing and simultaneous independent calls](PROVISIONING.md). Phase 8 adds [bidirectional DTMF](DTMF.md) and [shared or separate pod IPs](OPENSHIFT.md#choose-the-ue-ip-layout) for the same two accounts. Phases 1–7 cover two UEs, direct and Digest proxy calls, PCMA, H.264, browser media, staged bootstrap and whiteboard DC, and video upgrade/downgrade. Synthetic tests cover the browser media bridge. Hardware access depends on the browser and permissions. The next milestone is external IMS testing. Record the actual P-CSCF transport and Digest requirements, return path, SDP rewriting, UAG media addresses, feature capabilities and available IMS AS/DCSF/MF interfaces. Redact captures before sharing. A REGISTER success or a local whiteboard download alone does not establish operator DC support.
+
+## Legacy 0.11.0 archive handoff
+
+Use the archive steps below only for an existing offline bundle. Earlier archives may lack console tracing, discovery fallback and revision labels. Avoid overwriting a verified registry tag with an older archive.
+
+Copy the ZIP, chart archive, optional Linux AMD64 image and SHA256SUMS-0.11.0 to one directory. With all artifacts present, run the following in that directory. If using only source, compare its individual digest with the manifest. On macOS use `shasum -a 256` in place of `sha256sum`.
+
+```bash
+sha256sum -c SHA256SUMS-0.11.0
+unzip ims-ue-lab-0.11.0-source.zip
+cd ims-ue-lab
+docker version
+docker compose version
+```
+
+**Offline Linux AMD64 image.** The accompanying archive contains the prepared source build tagged `ims-ue-lab:0.11.0`. It is separate from the public source ZIP. If your machine uses ARM64, use the current multi-platform image in section 2.
+
+```bash
+docker load -i ../ims-ue-lab-0.11.0-linux-amd64.tar.gz
+export UE_IMAGE=ims-ue-lab:0.11.0
+docker image inspect "$UE_IMAGE" --format '{{.Os}}/{{.Architecture}} {{.Id}}'
+export LAB_PORT=8120
+docker compose -p pair -f compose.yaml -f compose.image.yaml up --no-build -d
+LAB_PORT=8120 python3 smoke.py
+docker compose -p pair -f compose.yaml -f compose.image.yaml down
+```
+
+The smoke test starts and ends calls. Wait for [the dashboard](http://127.0.0.1:8120/) to load first. To build locally instead, run `docker build -t ims-ue-lab:0.11.0 .`. To use a registry image set `UE_IMAGE` to its full name including tag, then run `docker pull "$UE_IMAGE"` first.

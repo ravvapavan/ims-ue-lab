@@ -68,11 +68,11 @@ For IMS, create every subscriber in the target IMS system first. Set `mode: ims`
 bash scripts/sip-secret.sh "$NS" ue-sip 4
 ```
 
-Using the variables and access profile from the [OpenShift runbook](OPENSHIFT.md), apply your values. Use a Phase 9 image or newer.
+Using the variables and access profile from the [OpenShift runbook](OPENSHIFT.md), apply your values. Set `TAG` to the verified commit tag from that guide. The command stops if TAG is unset or empty.
 
 ```bash
 helm upgrade --install "$RELEASE" charts/ue-lab -n "$NS" \
-  --set-string image.repository="$REPO" \
+  --set-string image.repository="$REPO" --set-string image.tag="${TAG:?Set the verified image tag}" \
   -f private/ims.yaml -f private/access.yaml --wait --timeout 5m
 oc -n "$NS" get pods -l app.kubernetes.io/instance="$RELEASE" -o wide
 ```

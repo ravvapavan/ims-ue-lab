@@ -1,18 +1,15 @@
-# Two-UE IMS Data Channel implementation guide
+# IMS Data Channel implementation and test coverage
 
-See [Multi-party audio, video, live mode changes and shared drawing](CONFERENCE.md) for local mixing and participant controls. See [Phase 10 call controls](CALL-CONTROLS.md) for hold, call waiting and swapping. DTMF targets the selected active call. Hold clears pending digits.
+The lab supports direct calls and a SIP Digest proxy. The default pair uses accounts 10001 and 10002. [Provisioning](PROVISIONING.md) covers 2–26 UEs and destination dialing. The implementation is tested against a local proxy. External IMS interoperability is still open.
 
+| Area | Built and available | Still open |
+|---|---|---|
+| Signalling | [REGISTER, refresh, deregistration and UDP proxy routing](IMS.md#scope-and-boundaries), direct calls and in-dialog media changes | Operator validation, reliable provisional responses and full SIP transaction recovery |
+| Bootstrap | UE requests mock MF allocation over HTTP and retrieves profile and module on DTLS/SCTP streams 10 and 0 | IMS AS and DCSF allocation on each served leg, independent source selection |
+| Application | Byte-verified module, [staged launch and close](IMS.md#change-dc-during-an-audio-call) and peer whiteboard on stream 1000 | Negotiated application binding and an isolated runtime for external code |
+| Calls and media | PCMA, H.264, [DTMF](DTMF.md), [call controls](CALL-CONTROLS.md), [conferences and sharing](CONFERENCE.md) | UAG forwarding and media policy validation in the target network |
 
-For Phase 9, see [multi-UE provisioning and destination dialing](PROVISIONING.md). Two-UE examples below use the default pair.
-
-
-[Mid-call video switching](IMS.md#start-or-stop-video-during-a-call) is implemented in the direct and proxy labs. The audio, bootstrap, whiteboard and video tasks have separate lifetimes.
-
-**Update** — [IMS setup](IMS.md) documents the implemented registration and proxy subset. The broader IMS architecture below remains a target.
-
-**Status** · Design and acceptance criteria for the next implementation. The current Docker lab is a working transport prototype. This document does not certify IMS interoperability.
-
-**First target** · UE-A (10001) and UE-B (10002) establish a PCMA call, each retrieves a trusted whiteboard application from its own network, then the applications negotiate a peer data channel and exchange strokes. Either user can close the application while voice continues.
+In IMS mode `sketch: false` disables bootstrap and application channels. The DC examples require the capability checks in [IMS setup](IMS.md).
 
 ## 1. Run the current baseline
 
@@ -34,7 +31,7 @@ docker compose -p ue-bdc logs --tail 80
 docker compose -p ue-bdc down
 ```
 
-The test resets both UEs. Do not run it during a manual call. The earlier project on 8090 may still be running. The native Python fallback in [README.md](../README.md) uses different ports.
+The test resets both UEs. Do not run it during a manual call. For macOS or Linux, the [native Python fallback](LOCAL.md#native-alternative) uses dashboard port 8080.
 
 ### What currently traverses the network
 
@@ -52,15 +49,7 @@ The test resets both UEs. Do not run it during a manual call. The earlier projec
 
 ## 2. Target architecture
 
-Use a separate configuration profile for each environment. These profiles are proposed interfaces, not existing configuration switches.
-
-| Profile | Signalling | Bootstrap control | Intended evidence |
-|---|---|---|---|
-| Direct | Subscriber-selected peer sockets | Existing private MF API | Fast transport regression |
-| Local IMS simulation | Local SIP registrar/proxy plus a session controller that can handle SDP independently on each leg | Mock AS selects the MF using scripted service decisions | Digest registration, routing, BDC offer/answer and application-triggered re-INVITE |
-| External IMS | Existing P-CSCF, S-CSCF and DC-capable TAS | TAS-compatible DCSF and MF interfaces | Vendor interoperability and UAG forwarding |
-
-A SIP registrar alone cannot implement IMS AS media orchestration. In the external profile, disable local SIP routing and the UE-to-MF control API. Never silently fall back to direct mode after an IMS failure.
+The following diagram describes the operator integration target. The direct lab and the [local proxy](../tests/proxy.py) both use the mock MF API. Setting `mode: ims` selects proxy signalling. It does not add an AS, DCSF or network-managed MF. An IMS failure does not trigger direct dialing.
 
 ```text
 Browser ── HTTP ── UE controls
@@ -76,9 +65,9 @@ UE-A ══ RTP and peer ADC via negotiated media path ══ UE-B
 
 MF-A and MF-B denote logical endpoints. One MF process can host both. The application server interface and the UAG control protocol are deployment-specific. The lab has no 5G core, so it cannot verify UE radio behaviour, IMS PDU sessions, QFI or 5QI enforcement.
 
-## 3. Implement the first IMS call
+## 3. Target call flow for operator integration
 
-Use the Release 19 references below for the example. Confirm the TAS release and supported options before enabling remote bootstrap, multiplexing or vendor-specific features.
+These steps describe the desired network flow, including unimplemented procedures. Use the Release 19 references below for the example. Confirm the TAS release and supported options before enabling remote bootstrap, multiplexing or vendor-specific features.
 
 1. **Register both UEs.** Configure public URI, authentication identity, realm, outbound proxy and a reachable Contact. Use a SIP library for Digest challenges, refresh, de-registration, transactions and dialog routing. Advertise `+sip.app-subtype="webrtc-datachannel"` in Contact. Inspect the successful REGISTER response for `Feature-Caps: *;+g.3gpp.datachannel`. Record the result separately for each UE. Follow provisioning and network capability when deciding whether to initiate DC.
 2. **Offer audio and local bootstrap.** For the initial-bootstrap profile, A sends an INVITE with audio and an application m-line for supported bootstrap sources. If policy requires later bootstrap, establish voice first and add BDC by re-INVITE. For this downloaded-app scenario, defer the whiteboard ADC until the app requests it.
@@ -122,42 +111,36 @@ a=dcmap:1000 label="Sketch"
 a=3gpp-req-app:"lab.whiteboard";1000-UE
 ```
 
-Here `lab.whiteboard` is an illustrative identifier. Use the application server's identifier and the applicable release syntax. UDP 42000, SCTP port 5000 and stream ID 1000 belong to different layers. For a dedicated rejected m-line the answer uses port zero. Removing one stream on a shared association must preserve sibling streams.
+The lab currently uses the stream mapping without the illustrated `a=3gpp-req-app` binding. Here `lab.whiteboard` is an illustrative identifier. Use the application server's identifier and the applicable release syntax. UDP 42000, SCTP port 5000 and stream ID 1000 belong to different layers. For a dedicated rejected m-line the answer uses port zero. Removing one stream on a shared association must preserve sibling streams.
 
-## 4. Code changes in recommended order
+## 4. Remaining implementation work
 
-| Priority | Files | Implementation and completion check |
-|---|---|---|
-| P0 | [lab.py](../app/lab.py) | Separate SIP transactions, dialogs and media. Replace fixed destination checks and first-fingerprint matching with per-m-line parsing. Honour media-level connection overrides, disabled media, role and SCTP port. Verify different audio, BDC and ADC addresses. |
-| P0 | [lab.py](../app/lab.py), [compose.yaml](../compose.yaml) | Add a local registrar and standards-aware SIP stack. Handle 401/407, transaction retransmissions, CANCEL, non-2xx ACK branch reuse, route set and target refresh. Verify two registered UEs can receive calls independently. |
-| P1 | [bootstrap.py](../app/bootstrap.py), [mf.py](../app/mf.py) | Move allocation from UE to mock AS. Bind state to dialog, media section and association. Bound pending allocations and release on timeout, rejection, CANCEL and BYE. Reject stale callbacks after a new call. |
-| P1 | [lab.py](../app/lab.py), [index.html](../app/index.html) | Add an explicit application launch event, re-INVITE and per-stream state. Stop initiating ADC in parallel with BDC in the IMS profile. Display separate stream 0 and 10 results. |
-| P1 | [sample.js](../app/sample.js), [index.html](../app/index.html) | Keep the byte-pinned GSMA adaptation for regression. Run external applications only in a separate restricted origin with a validated message bridge. Map supported TS.66 APIs and enforce per-call authorization. |
-| P2 | [mf.py](../app/mf.py), [compose.yaml](../compose.yaml) | Add an allowlisted HTTPS application adapter with certificate validation, size and time limits. Add optional UDP relay legs and packet counters. Preserve DTLS fingerprints through transparent relays. |
-| P2 | [smoke.py](../smoke.py), [.github/workflows/test.yml](../.github/workflows/test.yml) | Retain direct tests and add separate simulated-IMS and external-lab suites. Archive sanitized traces without credentials or private keys. |
-
-The dashboard currently imports a module only after checking SHA-256 against the bundled sample or an explicitly approved build hash. Do not remove that check to accept arbitrary server content. See [NOTICE](../NOTICE) for the sample revision and modifications.
+1. Extend [SIP handling](../app/ims.py) and [session changes](../app/channels.py) for the selected operator profile. Exercise separate media addresses, disabled sections, target refresh and partial rejection.
+2. Move allocation from the [UE bootstrap client](../app/bootstrap.py) to a session controller. Bind [MF resources](../app/mf.py) to the correct dialog and media section. Test cancellation, stale callbacks and expiry.
+3. Track HTTP stream outcomes independently. Support explicit application binding and rejection or pending status. Keep the existing one-step whiteboard flow available for lab regression.
+4. Isolate downloaded code from dashboard privileges. Preserve the current [trusted module hash check](IMS.md#download-a-whiteboard-from-a-dc-application-server) and [sample attribution](../NOTICE).
+5. Add an operator-lab suite for UAG forwarding, allocation and cleanup, separate from local CI. Retain only sanitized traces.
 
 ## 5. Acceptance tests
 
-| ID | Test | Pass criterion |
-|---|---|---|
-| D01 | Current smoke test in both directions | RTP counters increase, both downloads succeed, drawing payload matches, release removes module access, rejection returns idle |
-| I01 | Register, refresh and remove registration | Both contacts work and expire independently. Failed authentication stops after bounded retries. |
-| I02 | Network omits DC capability | UE can complete an eligible voice-only call without initiating DC |
-| I03 | Inspect initial SIP offer and both served legs | A's local BDC ends in its network. No whiteboard ADC before launch in this profile. |
-| I04 | Disable stream 10, keep stream 0 | Operator app can load when independent of user content |
-| I05 | Reject ADC or return pending | Audio remains open. No drawing before ADC acceptance and application readiness. |
-| I06 | Mismatched DTLS fingerprint | Affected association fails closed. No HTTP payload or sketch reaches that endpoint. |
-| I07 | Close board, reopen, then hang up | Audio continues through ADC removal. No orphaned MF sockets or stale board after teardown. |
-| I08 | Relay and capture both UAG legs | Translated five-tuples match negotiated addresses. Forwarded DTLS datagrams match across the transparent relay. |
-| I09 | Fail application download or return altered script | UI identifies the failed stage. Untrusted code never executes. Voice remains available where permitted. |
+| ID | Test | Pass criterion | Evidence and remaining checks |
+|---|---|---|---|
+| D01 | Current smoke test in both directions | RTP counters increase, both downloads succeed, drawing payload matches, release removes module access, rejection returns idle | Automated in [smoke.py](../smoke.py) |
+| I01 | Register, refresh and remove registration | Both contacts work and expire independently. Failed authentication stops after bounded retries. | Partial. [IMS smoke](../tests/ims_smoke.py) checks registration, deregistration, refresh and 407. Verify independent expiry and failure limits separately. |
+| I02 | Network omits DC capability | UE can complete an eligible voice-only call without initiating DC | Open. Test a successful voice call with the capability omitted. |
+| I03 | Inspect initial SIP offer and both served legs | A's local BDC ends in its network. No whiteboard ADC before launch in this profile. | Open. The proxy fixture does not allocate served legs. |
+| I04 | Disable stream 10, keep stream 0 | Operator app can load when independent of user content | Open. The current bootstrap retrieves the profile first. |
+| I05 | Reject ADC or return pending | Audio remains open. No drawing before ADC acceptance and application readiness. | Open. Successful staged changes do not cover rejection or pending responses. |
+| I06 | Mismatched DTLS fingerprint | Affected association fails closed. No HTTP payload or sketch reaches that endpoint. | Open. Inject a mismatched fingerprint in an isolated test. |
+| I07 | Close board, reopen, then hang up | Audio continues through ADC removal. No orphaned MF sockets or stale board after teardown. | Partial. [Mid-call tests](../tests/midcall.py) exercise close, reopen and release. Check for leaked MF resources separately. |
+| I08 | Relay and capture both UAG legs | Translated five-tuples match negotiated addresses. Forwarded DTLS datagrams match across the transparent relay. | Open. Requires the target UAG. |
+| I09 | Fail application download or return altered script | UI identifies the failed stage. Untrusted code never executes. Voice remains available where permitted. | Partial. The smoke test checks expected module bytes. Test corrupted responses and voice continuity separately. |
 
-Only D01 is covered by the current smoke suite. For each IMS test retain the sanitized Call-ID, dialog tags, CSeq, SDP version, media index, stream ID, endpoint tuple, timestamps, HTTP result and final cleanup state. Encrypted SCTP stream details require endpoint logs.
+The [integration workflow](../.github/workflows/test.yml) also exercises browser controls, Helm layouts and multi-party calls. These tests do not certify operator interoperability. For each IMS test retain the sanitized Call-ID, dialog tags, CSeq, SDP version, media index, stream ID, endpoint tuple, timestamps, HTTP result and final cleanup state. Encrypted SCTP stream details require endpoint logs.
 
 ## 6. Deployment gates
 
-Before connecting to the operator lab, confirm the TAS release and DC capabilities, DCSF and MF control contracts, UAG support for generic UDP relay, and the application server URL, authentication and content format. Test SIP Contact and SDP reachability in both directions. Use a secondary OpenShift network only if pod routing requires it. Publish the dashboard behind authenticated HTTPS and keep the control API private. The local lab has no user authentication.
+Before connecting to the operator lab, confirm the TAS release and DC capabilities, DCSF and MF control contracts, UAG support for generic UDP relay, and the application server URL, authentication and content format. Test SIP Contact and SDP reachability in both directions. Use a secondary OpenShift network only if pod routing requires it. Publish the dashboard behind authenticated HTTPS and keep the control API private. Local Compose defaults to an unauthenticated loopback dashboard. Helm supports [optional authentication](OPENSHIFT.md#optional-dashboard-login).
 
 ## References
 

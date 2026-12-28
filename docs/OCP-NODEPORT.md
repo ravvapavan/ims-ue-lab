@@ -127,7 +127,7 @@ Expect one pod ready 3/3, Service 8080:30180/TCP and an endpoint at the pod IP o
 
 ```bash
 oc -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE" \
-  -o jsonpath='{range .items[*].status.containerStatuses[*]}{.name}{" "}{.image}{" "}{.imageID}{"\\n"}{end}'
+  -o jsonpath='{range .items[*].status.containerStatuses[*]}{.name}{" "}{.image}{" "}{.imageID}{"\n"}{end}'
 oc -n "$NS" exec -i "deployment/$RELEASE-ue" -c ue-a -- python - <<'PY'
 import json, os, socket, urllib.request
 from importlib.util import find_spec

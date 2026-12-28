@@ -1,24 +1,8 @@
-# Two-UE lab with bootstrap media function
+# Run the two-UE lab locally
 
-See [Multi-party audio, video, live mode changes and shared drawing](CONFERENCE.md) for local mixing and participant controls. See [Phase 10 call controls](CALL-CONTROLS.md) for hold, call waiting and swapping. DTMF targets the selected active call. Hold clears pending digits.
+## Quick start
 
-
-For Phase 9, see [multi-UE provisioning and destination dialing](PROVISIONING.md). Two-UE examples below use the default pair.
-
-
-Either UE can [start or stop video during a call](IMS.md#start-or-stop-video-during-a-call) without closing the whiteboard.
-
-Start with the [browser camera and microphone guide](IMS.md#browser-camera-microphone-and-playback) or open the [live IMS dashboard](http://127.0.0.1:8105/). After answer, start the mic on one UE and listen on the other. Camera access is optional during video calls.
-
-Open the [H.264 video lab](http://127.0.0.1:8101/) or follow the [video setup and tests](IMS.md#h264-video-and-mid-call-dc).
-
-See [mid-call controls and testing](IMS.md#change-dc-during-an-audio-call) for the audio-first workflow.
-
-Open **Network & accounts** on UE-A to edit both accounts and switch modes without rebuilding. See [browser setup and credential storage](IMS.md#configure-both-ues-in-the-browser).
-
-For REGISTER, Digest, SIP proxy routing and per-UE YAML settings see [IMS setup](IMS.md). Direct mode remains the default.
-
-Start from the repository root with Docker Compose v2. The project name keeps this lab separate from older ue-lab containers.
+Use Docker Compose v2 from the repository root. The default pair calls directly without IMS credentials. On Windows, use Docker Desktop with Linux containers and run the shell commands in WSL. **Native Windows Python has a reported failure on the second whiteboard call.** Use Compose for repeat calls.
 
     export LAB_PORT=8092
     docker compose -p ue-bdc up -d --build
@@ -42,10 +26,17 @@ To inspect logs or stop only this lab use
 * CI runs tests. On main, successful push and manual runs publish to GHCR automatically after all tests pass.
 
 ## Native alternative
-With 8080, 8081, 8110 and the UDP ports free, use Python 3.12.
+These native commands target **macOS and Linux**. On Windows use the Compose quick start above. With 8080, 8081, 8110 and the UDP ports free, use Python 3.12.
 
     python3.12 -m venv .venv
     .venv/bin/python -m pip install -r requirements.txt -r requirements-ims.txt
     .venv/bin/python run.py
 
 Use http://127.0.0.1:8080 and run LAB_PORT=8080 python3 smoke.py separately. Ctrl-C stops the processes.
+
+
+## Next steps
+
+- [Configure accounts and SIP registration](IMS.md) or [provision more UEs](PROVISIONING.md).
+- [Add Data Channels during audio](IMS.md#change-dc-during-an-audio-call), [switch video](IMS.md#start-or-stop-video-during-a-call) or [use the camera and microphone](IMS.md#browser-camera-microphone-and-playback).
+- Try [DTMF](DTMF.md), [hold and swap](CALL-CONTROLS.md) or [conference calls](CONFERENCE.md).

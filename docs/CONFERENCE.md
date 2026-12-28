@@ -32,9 +32,39 @@ docker compose -p lab-four --project-directory "$PWD" -f private/four.json up -d
 
 Open [the dashboard](http://127.0.0.1:8130/) and refresh any older tab. For a mock IMS test, add `--mock-ims` after `4` in the generation command, recreate the lab and wait for all registrations. For Helm, set `ue.count` to 3 or more and use the [provisioning guide](PROVISIONING.md). For eight people use `python3 scripts/local-ues.py 8 --max-participants 8` in the generation step. Set the limit before starting the containers.
 
+## Merge two audio calls
+
+1. On UE-A choose **Audio only**, dial **10002**, and answer on UE-B.
+2. On UE-A expand **Add call**, enter **10003**, choose audio and select **Start second call**. Answer on UE-C. UE-B is now held.
+3. On UE-A select **Merge calls** next to the held number. The host resumes B through an in-dialog re-INVITE. Mixing starts after the successful SDP response. A failed resume leaves the calls separate.
+4. Check the three numbers in the **Audio conference** roster. The host is marked **Hosting**. The other two panels show **In conference** when their SIP Call-IDs match the host's dialogs.
+5. On each test device choose **Start mic** and **Listen** as needed. The default source sends silence. Re-enable devices on a previously held call. Use headphones and avoid enabling the same physical microphone on multiple panels. For remote access, use HTTPS for browser capture.
+
+An incoming waiting call also works. While A and B are connected, call A from C. On A choose **Hold & answer**, then **Merge calls**. The same steps work with any UE as host.
+
+## Merge two video calls
+
+1. On A select **Video + audio**, call **10002** and answer on B.
+2. On A expand **Add call**, enter **10003**, select **Video + audio** for the second call and click **Start second call**. Answer on C. B is on hold. Alternatively, have C make a video call to A and select **Hold & answer** on A.
+3. Check who will receive your camera and microphone. The active host feed is shared with both guests after **Merge video calls**. Choose **Use pattern** first to stop sending a live camera.
+4. Select **Merge video calls** on A. Confirm **Video conference · 3 participants**. The caption identifies each remote picture by number. With this call order the views are as follows.
+
+| Panel | Left | Right |
+|---|---|---|
+| A, host | C | B |
+| B | A | C |
+| C | A | B |
+
+5. Each participant can use **Start camera**, **Start mic** and **Listen** independently. Re-enable capture on the previously held endpoint. Use localhost or HTTPS and allow browser permissions. **Mute** affects voice only. **Use pattern** replaces live video with the generated source.
+6. **Split calls** restores full-frame video with C and places B on hold. Removing a guest or a guest leaving restores a private video call with the remaining guest. **End conference** hangs up both calls.
+
+Both dialogs must have the same media type. For mixed calls, use **Start video** or **Stop video** on the active call to match the held call. Use **Swap calls** to change the other leg. After merging, use the [conference media controls](#change-media-during-a-conference) to change both calls together.
+
+The [video compositor](../app/video.py) places all remote pictures in roster order and omits the viewer. With three participants it shows two pictures side by side. Four or five participants use a two-column grid with 240 × 134 tiles. Six to eight use a three-column grid with 160 × 90 tiles. The canvas stays 480 × 270 at a target of 15 fps. Empty tiles and pictures awaiting a frame appear black.
+
 ## Invite more participants
 
-1. On A call B, select **Add call**, call C, then merge. Start with two audio calls or two video calls. The detailed three-person examples below show both options.
+1. On A call B, select **Add call**, call C, then merge. Start with two audio calls or two video calls. The detailed three-person examples above show both options.
 2. On A enter D’s subscriber number, such as **10004**, in **Participant number** and select **Invite participant**. D selects **Answer**. The host can cancel before the answer. Declining or timing out leaves existing participants connected.
 3. Wait for D to appear in the roster. Repeat one invitation at a time until the configured limit. Incoming third calls are still busy. The host must invite additional people. Duplicate numbers and over-capacity requests are rejected.
 4. Everyone can draw, listen and choose a local media source. **Mute** controls a participant’s voice only. **Upgrade to video** and **Downgrade to audio** update all guest dialogs sequentially. With video, use the caption to identify tiles from left to right, top to bottom.
@@ -118,36 +148,6 @@ Phase 13 adds two controls for the host of any merged conference. Use the same d
 The host sends a video-only SIP re-INVITE to each guest in reverse roster order, waiting for the answer and ACK before continuing. An upgrade adds or reuses the H.264 media section. A downgrade sets its port to zero. The original SIP dialogs, PCMA RTP workers, SSRCs, mixer queues and negotiated Data Channels stay in place. Video composition starts only when every dialog has video.
 
 While an update is pending, wait for it to finish before using another host control. Each offer has a 12-second timeout. If an offer fails, the host reports the error and attempts to return any changed leg to the prior mode. If that recovery also fails, the host pauses one-sided video, keeps mixing audio and offers both mode buttons for retry. Check the video UDP ports, SDP and SIP trace before retrying. If only one guest remains, the call becomes private.
-
-## Merge two video calls
-
-1. On A select **Video + audio**, call **10002** and answer on B.
-2. On A expand **Add call**, enter **10003**, select **Video + audio** for the second call and click **Start second call**. Answer on C. B is on hold. Alternatively, have C make a video call to A and select **Hold & answer** on A.
-3. Check who will receive your camera and microphone. The active host feed is shared with both guests after **Merge video calls**. Choose **Use pattern** first to stop sending a live camera.
-4. Select **Merge video calls** on A. Confirm **Video conference · 3 participants**. The caption identifies each remote picture by number. With this call order the views are as follows.
-
-| Panel | Left | Right |
-|---|---|---|
-| A, host | C | B |
-| B | A | C |
-| C | A | B |
-
-5. Each participant can use **Start camera**, **Start mic** and **Listen** independently. Re-enable capture on the previously held endpoint. Use localhost or HTTPS and allow browser permissions. **Mute** affects voice only. **Use pattern** replaces live video with the generated source.
-6. **Split calls** restores full-frame video with C and places B on hold. Removing a guest or a guest leaving restores a private video call with the remaining guest. **End conference** hangs up both calls.
-
-Both dialogs must have the same media type. For mixed calls, use **Start video** or **Stop video** on the active call to match the held call. Use **Swap calls** to change the other leg. After merging, use the host controls above to change both calls together.
-
-The [video compositor](../app/video.py) places all remote pictures in roster order and omits the viewer. With three participants it shows two pictures side by side. Four or five participants use a two-column grid with 240 × 134 tiles. Six to eight use a three-column grid with 160 × 90 tiles. The canvas stays 480 × 270 at a target of 15 fps. Empty tiles and pictures awaiting a frame appear black.
-
-## Merge two audio calls
-
-1. On UE-A choose **Audio only**, dial **10002**, and answer on UE-B.
-2. On UE-A expand **Add call**, enter **10003**, choose audio and select **Start second call**. Answer on UE-C. UE-B is now held.
-3. On UE-A select **Merge calls** next to the held number. The host resumes B through an in-dialog re-INVITE. Mixing starts after the successful SDP response. A failed resume leaves the calls separate.
-4. Check the three numbers in the **Audio conference** roster. The host is marked **Hosting**. The other two panels show **In conference** when their SIP Call-IDs match the host's dialogs.
-5. On each test device choose **Start mic** and **Listen** as needed. The default source sends silence. Re-enable devices on a previously held call. Use headphones and avoid enabling the same physical microphone on multiple panels. For remote access, use HTTPS for browser capture.
-
-An incoming waiting call also works. While A and B are connected, call A from C. On A choose **Hold & answer**, then **Merge calls**. The same steps work with any UE as host.
 
 ## Participant controls
 
